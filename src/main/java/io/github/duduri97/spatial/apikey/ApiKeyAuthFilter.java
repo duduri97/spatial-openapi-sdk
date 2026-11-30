@@ -1,6 +1,8 @@
 package io.github.duduri97.spatial.apikey;
 
 import io.github.duduri97.spatial.metrics.ApiUsageMetricsService;
+import io.github.duduri97.spatial.monitor.ActivityMonitorService;
+import io.github.duduri97.spatial.monitor.RequestCorrelationFilter;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
@@ -16,10 +18,15 @@ public class ApiKeyAuthFilter extends OncePerRequestFilter {
 
     private final ApiKeyService apiKeyService;
     private final ApiUsageMetricsService metricsService;
+    private final ActivityMonitorService monitorService;
 
-    public ApiKeyAuthFilter(ApiKeyService apiKeyService, ApiUsageMetricsService metricsService) {
+    public ApiKeyAuthFilter(
+            ApiKeyService apiKeyService,
+            ApiUsageMetricsService metricsService,
+            ActivityMonitorService monitorService) {
         this.apiKeyService = apiKeyService;
         this.metricsService = metricsService;
+        this.monitorService = monitorService;
     }
 
     @Override
@@ -35,24 +42,33 @@ public class ApiKeyAuthFilter extends OncePerRequestFilter {
             keyValue = request.getParameter("apiKey");
         }
 
+        String reqId = (String) request.getAttribute(RequestCorrelationFilter.ATTR_NAME);
+        String layerParam = request.getParameter("layer");
+
         if (keyValue == null || keyValue.isBlank()) {
+            monitorService.recordApiAccess(reqId, "missing-key", request.getMethod(), request.getRequestURI(), null, 401, 1L, "API_KEY_MISSING");
             writeJsonError(response, 401, "API_KEY_MISSING", "Provide X-API-Key header or apiKey query parameter.");
             return;
         }
 
         ApiKey apiKey = apiKeyService.findByKeyValue(keyValue);
         if (apiKey == null) {
+            monitorService.recordApiAccess(reqId, "invalid-key", request.getMethod(), request.getRequestURI(), null, 401, 1L, "API_KEY_INVALID");
             writeJsonError(response, 401, "API_KEY_INVALID", "Unknown API key.");
             return;
         }
 
+        String maskedActor = maskKeyIdentifier(keyValue);
+
         if (apiKey.getStatus() != ApiKey.Status.APPROVED) {
+            monitorService.recordApiAccess(reqId, maskedActor, request.getMethod(), request.getRequestURI(), null, 403, 1L, "API_KEY_NOT_APPROVED");
             writeJsonError(response, 403, "API_KEY_NOT_APPROVED", "API key status is " + apiKey.getStatus());
             return;
         }
 
         long usedToday = metricsService.getTodayRequestCount(keyValue);
         if (usedToday >= apiKey.getDailyQuota()) {
+            monitorService.recordApiAccess(reqId, maskedActor, request.getMethod(), request.getRequestURI(), layerParam, 429, 1L, "DAILY_QUOTA_EXCEEDED");
             writeJsonError(response, 429, "DAILY_QUOTA_EXCEEDED", "Daily quota limit reached: " + apiKey.getDailyQuota());
             return;
         }
@@ -68,7 +84,24 @@ public class ApiKeyAuthFilter extends OncePerRequestFilter {
         } finally {
             long latencyMs = Math.max(1L, (System.nanoTime() - start) / 1_000_000L);
             metricsService.record(keyValue, request.getRequestURI(), latencyMs, isError);
+            monitorService.recordApiAccess(
+                    reqId,
+                    maskedActor,
+                    request.getMethod(),
+                    request.getRequestURI(),
+                    layerParam,
+                    response.getStatus(),
+                    latencyMs,
+                    isError ? "HTTP_" + response.getStatus() : null
+            );
         }
+    }
+
+    private String maskKeyIdentifier(String keyValue) {
+        if (keyValue == null || keyValue.length() <= 6) {
+            return "key-***";
+        }
+        return keyValue.substring(0, 6) + "***";
     }
 
     private void writeJsonError(HttpServletResponse response, int status, String code, String message) throws IOException {

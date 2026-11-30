@@ -85,6 +85,12 @@ class ApiKeyAndOpenApiIntegrationTest {
                 .andExpect(status().isTooManyRequests())
                 .andExpect(jsonPath("$.code").value("DAILY_QUOTA_EXCEEDED"));
 
+        // Published layers use the same API key quota as the existing endpoints.
+        mockMvc.perform(get("/openapi/v1/published-layers/equipment-safety-zones/geojson")
+                        .header("X-API-Key", keyValue))
+                .andExpect(status().isTooManyRequests())
+                .andExpect(jsonPath("$.code").value("DAILY_QUOTA_EXCEEDED"));
+
         // 7. Revoke key -> 403
         mockMvc.perform(post("/api/v1/keys/{id}/revoke", keyId))
                 .andExpect(status().isOk())

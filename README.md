@@ -48,6 +48,21 @@ flowchart LR
 | `GET` | `/openapi/v1/features/geojson` | 레이어/BBox 기준 RFC 7946 GeoJSON 조회 |
 | `GET` | `/openapi/v1/features/nearby` | 중심 좌표 기준 반경(m) 내 공간 피처 검색 |
 | `GET` | `/geoserver/spatial/wms` | OGC WMS `GetMap`(`image/png`) · `GetCapabilities` · `GetFeatureInfo` 호환 엔드포인트 |
+| `POST` | `/api/v1/monitor/beacon` | 사용자 화면 활동(`PAGE_VIEW·CLICK·DWELL·EXPORT`) 비콘 멱등 수집 |
+| `GET` | `/api/v1/monitor/dashboard` | 실시간 활동·보안차단(401/403/429) 카탈로그 해석, 24h 추이 및 PII 마스킹 에러 클러스터 조회 |
+
+## 공간데이터 QA 배포본 조회
+
+`spatial-data-qa` 로컬 서비스를 8082 포트에서 실행한 뒤 SDK를 아래와 같이 시작합니다.
+
+```powershell
+$env:SPATIAL_QA_BASE_URL = 'http://127.0.0.1:8082'
+.\mvnw.cmd spring-boot:run
+```
+
+`GET /openapi/v1/published-layers/equipment-safety-zones/geojson`에 승인된 `X-API-Key`를 보내거나 JavaScript SDK의 `getPublishedLayerGeoJson('equipment-safety-zones')`를 호출합니다. 응답은 GeoJSON FeatureCollection이며 `versionId`와 `revision`을 포함합니다.
+
+연동 URL이 비어 있거나 요청한 레이어의 활성 버전이 없으면 404, QA에 연결할 수 없으면 503입니다. 기존 GeoJSON 검색 및 WMS 경로는 독립적으로 동작합니다.
 
 ## GeoServer(Docker) 레이어 발행
 

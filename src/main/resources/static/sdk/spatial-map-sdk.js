@@ -50,6 +50,10 @@
       });
     }
 
+    getPublishedLayerGeoJson(layer) {
+      return this._request(`/openapi/v1/published-layers/${encodeURIComponent(layer)}/geojson`);
+    }
+
     findNearby({ lon, lat, radiusMeters = 3000, layer } = {}) {
       return this._request('/openapi/v1/features/nearby', {
         lon, lat, radiusMeters, layer

@@ -2,6 +2,19 @@
 
 All notable changes to `spatial-openapi-sdk` will be documented in this file.
 
+## [Unreleased]
+
+### Added
+
+- Optional read-only client for active spatial-data QA layers, with version metadata and the existing API-key quota.
+
+## [1.1.0] - 2026-11-30
+
+### Added
+- `RequestCorrelationFilter`: strict `X-Request-Id` allowlist validation (`^[A-Za-z0-9._:-]{1,64}$`), MDC binding, and response header echo.
+- `ActivityMonitorService` & `/api/v1/monitor/**`: bounded-cardinality operational telemetry & security block console, idempotent browser beacon ingestion (`PAGE_VIEW`, `CLICK`, `DWELL`, `EXPORT`), `PathOperationCatalog` route humanizer for `401/403/429` blocks, and PII/credential-masked error clustering.
+- `PublishedLayerController` & `PublishedLayerService` for versioned GeoJSON layer snapshots.
+
 ## [1.0.0] - 2026-11-26
 
 ### Added

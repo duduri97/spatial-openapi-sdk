@@ -1,0 +1,39 @@
+package io.github.duduri97.spatial.monitor;
+
+import java.util.List;
+import java.util.Map;
+
+/**
+ * Maps raw HTTP paths to human-readable operation names & categories — even when requests are rejected
+ * early at the auth/quota filter layer (401/403/429) before reaching a Spring MVC controller.
+ */
+public final class PathOperationCatalog {
+
+    public record OperationMeta(String operationName, String domainCategory) {}
+
+    private static final List<Map.Entry<String, OperationMeta>> PREFIX_RULES = List.of(
+            Map.entry("/openapi/v1/transform", new OperationMeta("좌표계 변환 (CRS Transform)", "SPATIAL_API")),
+            Map.entry("/openapi/v1/features/nearby", new OperationMeta("반경 공간피처 검색", "SPATIAL_API")),
+            Map.entry("/openapi/v1/features/geojson", new OperationMeta("레이어 GeoJSON 조회", "SPATIAL_API")),
+            Map.entry("/openapi/v1/layers", new OperationMeta("공간 레이어 카탈로그 조회", "SPATIAL_API")),
+            Map.entry("/geoserver/spatial/wms", new OperationMeta("OGC WMS 2D 지도 타일/피처", "WMS_MAP")),
+            Map.entry("/api/v1/keys/apply", new OperationMeta("OpenAPI 인증키 발급 신청", "AUTH_ADMIN")),
+            Map.entry("/api/v1/keys/", new OperationMeta("OpenAPI 인증키 승인·회수", "AUTH_ADMIN")),
+            Map.entry("/api/v1/monitor/beacon", new OperationMeta("사용자 화면 활동 비콘 수집", "USER_TELEMETRY"))
+    );
+
+    private PathOperationCatalog() {
+    }
+
+    public static OperationMeta resolve(String path) {
+        if (path == null || path.isBlank()) {
+            return new OperationMeta("미분류 요청", "OTHER");
+        }
+        for (var entry : PREFIX_RULES) {
+            if (path.startsWith(entry.getKey())) {
+                return entry.getValue();
+            }
+        }
+        return new OperationMeta("기타 플랫폼 API", "OPERATIONS");
+    }
+}

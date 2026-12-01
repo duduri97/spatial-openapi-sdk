@@ -22,8 +22,8 @@ public class OpenApiDocController {
         doc.put("openapi", "3.0.3");
         doc.put("info", Map.of(
                 "title", "Spatial OpenAPI & OGC Features Gateway",
-                "version", "1.4.0",
-                "description", "Enterprise Spatial OpenAPI Gateway with SHA-256 Constant-Time Key Auth, Token Bucket, OGC API - Features (Part 1 & 2 CRS), ETag-Cached OGC WMS, Chunked Streaming Export, and 3D RTC Transform."
+                "version", "1.5.0",
+                "description", "Enterprise Spatial OpenAPI Gateway with SHA-256 Constant-Time Key Auth, Token Bucket, OGC API - Features (Part 1 & 2 CRS), EPSG:5186 Subsurface Cross-Section API, Stale-if-Error ETag-Cached OGC WMS, Chunked Streaming Export, and 3D RTC Transform."
         ));
         doc.put("servers", List.of(Map.of("url", "/", "description", "Current Gateway Instance")));
         doc.put("components", Map.of(
@@ -93,6 +93,12 @@ public class OpenApiDocController {
                         queryParam("filename", "string", false, "spatial-export")
                 ))));
 
+        paths.put("/openapi/v1/subsurface/corridors", Map.of("get", operation(
+                "Subsurface 3D GIS", "List synthetic underground utility corridors (water, HV power, telecom, district heating)", secured, List.of())));
+
+        paths.put("/openapi/v1/subsurface/cross-section", Map.of("post", operation(
+                "Subsurface 3D GIS", "Compute EPSG:5186 planar cross-section profile, chainage/depth hits, and excavation clearance alerts", secured, List.of())));
+
         paths.put("/api/v1/layers/{layer}/invalidate", Map.of("post", operation(
                 "OGC WMS", "Event-driven WMS tile cache invalidation webhook triggered by spatial-data-qa", List.of(),
                 List.of(pathParam("layer", "equipment-safety-zones")))));
@@ -131,7 +137,7 @@ public class OpenApiDocController {
                 <head>
                   <meta charset="UTF-8" />
                   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-                  <title>Spatial OpenAPI Gateway — Swagger UI (v1.4.0)</title>
+                  <title>Spatial OpenAPI Gateway — Swagger UI (v1.5.0)</title>
                   <link rel="stylesheet" href="https://unpkg.com/swagger-ui-dist@5.18.2/swagger-ui.css" />
                   <style>
                     body { margin: 0; background: #f8fafc; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
@@ -142,7 +148,7 @@ public class OpenApiDocController {
                 </head>
                 <body>
                   <div class="top-banner">
-                    <div><strong>Spatial OpenAPI &amp; OGC Features Gateway v1.4.0</strong> · Demo Key: <code>demo-spatial-key-2026</code></div>
+                    <div><strong>Spatial OpenAPI &amp; OGC Features Gateway v1.5.0</strong> · Demo Key: <code>demo-spatial-key-2026</code></div>
                     <a href="/v3/api-docs" target="_blank" rel="noreferrer">Raw OpenAPI 3.0 JSON (/v3/api-docs)</a>
                   </div>
                   <div id="swagger-ui"></div>

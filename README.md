@@ -50,8 +50,9 @@ flowchart LR
 | `GET` | `/openapi/v1/features/geojson` | 레이어/BBox 기준 RFC 7946 GeoJSON 조회 |
 | `GET` | `/openapi/v1/features/nearby` | 중심 좌표 기준 반경(m) 내 공간 피처 검색 |
 | `GET` | `/openapi/v1/published-layers/{layer}/geojson` | `spatial-data-qa` 검수 통과 안전구역 배포본 조회 |
+| `GET` · `POST` | `/openapi/v1/subsurface/corridors` · `/cross-section` | **`EPSG:5186` 평면 투영 기반 지하 매설관로 종단면(`Chainage`·심도) 및 굴착 안전이격 경보 분석 (`v1.5.0`)** |
 | `GET` | `/openapi/v1/features/export` | **힙 상한 보장 청크 스트리밍 내보내기(`NDJSON`/`CSV`, `CWE-113`·`CWE-190` 방어, `v1.4.0`)** |
-| `GET` | `/geoserver/spatial/wms` | **리비전 연동 `ETag`(`304`)·LRU 타일 캐시 및 BBox 인덱스 `GetFeatureInfo` OGC WMS (`v1.4.0`)** |
+| `GET` | `/geoserver/spatial/wms` | **리비전 연동 `ETag`(`304`)·LRU 타일 캐시, `stale-if-error` 장애 격리 및 BBox 인덱스 `GetFeatureInfo` OGC WMS (`v1.5.0`)** |
 | `POST` | `/api/v1/layers/{layer}/invalidate` | `spatial-data-qa` 배포·롤백 시 WMS 타일 캐시 즉시 무효화 웹훅 (`v1.4.0`) |
 | `GET` | `/api/v1/wms/cache-stats` | WMS 타일 캐시 히트율·304 응답 수·리비전 에포크 조회 (`v1.4.0`) |
 | `POST` | `/api/v1/keys/apply` | `SHA-256` 해시 기반 API 키 발급 신청 (원문 1회 반환, `PENDING`) |

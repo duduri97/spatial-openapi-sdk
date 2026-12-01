@@ -2,6 +2,13 @@
 
 All notable changes to `spatial-openapi-sdk` will be documented in this file.
 
+## [1.5.0] - 2026-12-01
+
+### Added
+- **`EPSG:5186` Subsurface Utility Cross-Section API** (`GET /openapi/v1/subsurface/corridors`, `POST /openapi/v1/subsurface/cross-section`): projects WGS84 cut lines into Korea Central Belt 2010 (`EPSG:5186`) meters, prevents `+26.1%` Web Mercator linear scale distortion, and computes exact chainage, crown/invert burial depth, pipe-to-pipe separation, and excavation strike/clearance risk alerts.
+- **RFC 5861 `stale-if-error` WMS Fault Isolation** (`WmsTileCacheService`, `WmsImageController`): preserves expired tiles within a bounded grace window so transient downstream DB failures return the last-known-good PNG with `X-Tile-Cache: STALE_IF_ERROR` and `Warning: 111`.
+- **CI Modernization**: upgraded GitHub Actions to Node 24 native actions (`actions/checkout@v6`, `actions/setup-java@v5`) and runner-cached `mvn -B` execution.
+
 ## [1.4.0] - 2026-12-01
 
 ### Added

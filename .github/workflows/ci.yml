@@ -22,14 +22,14 @@ jobs:
           --health-cmd "pg_isready -U spatial -d spatialdb"
           --health-interval 3s --health-timeout 3s --health-retries 20
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
+      - uses: actions/checkout@v6
+      - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '21'
           cache: maven
       - name: Run H2 test suite and JaCoCo coverage report
-        run: chmod +x mvnw && ./mvnw -B test jacoco:report
+        run: mvn -B test jacoco:report
       - name: Verify against PostgreSQL 16 service container
         env:
           DB_HOST: 127.0.0.1
@@ -37,9 +37,9 @@ jobs:
           DB_NAME: spatialdb
           DB_USER: spatial
           DB_PASS: local-ci-only
-        run: ./mvnw -B test -Dspring.profiles.active=postgres
+        run: mvn -B test -Dspring.profiles.active=postgres
       - name: Upload JaCoCo report
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: jacoco-report
           path: target/site/jacoco/

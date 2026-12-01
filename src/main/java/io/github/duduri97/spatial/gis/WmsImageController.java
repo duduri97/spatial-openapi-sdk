@@ -92,19 +92,19 @@ public class WmsImageController {
 
         double[] bbox = parseBboxToWgs84(bboxStr, normalizedCrs);
         String layerFilter = extractLayerFilter(layers);
-        String cacheKey = tileCacheService.buildCacheKey(width, height, normalizedCrs, bbox, layerFilter, transparent);
-        String etag = tileCacheService.computeEtag(cacheKey);
-
-        if (ifNoneMatch != null && ifNoneMatch.equals(etag)) {
-            tileCacheService.recordNotModified();
-            return ResponseEntity.status(HttpStatus.NOT_MODIFIED)
-                    .header(HttpHeaders.ETAG, etag)
-                    .header("X-Tile-Cache", "HIT")
-                    .build();
-        }
+        long epoch = tileCacheService.currentEpoch();
+        String cacheKey = tileCacheService.buildCacheKey(epoch, width, height, normalizedCrs, bbox, layerFilter, transparent);
+        String etag = tileCacheService.computeEtag(epoch, cacheKey);
 
         WmsTileCacheService.CachedTile cached = tileCacheService.getIfFresh(cacheKey);
         if (cached != null) {
+            if (ifNoneMatch != null && ifNoneMatch.equals(cached.etag())) {
+                tileCacheService.recordNotModified();
+                return ResponseEntity.status(HttpStatus.NOT_MODIFIED)
+                        .header(HttpHeaders.ETAG, cached.etag())
+                        .header("X-Tile-Cache", "HIT")
+                        .build();
+            }
             tileCacheService.recordHit();
             return ResponseEntity.ok()
                     .header(HttpHeaders.ETAG, cached.etag())
@@ -118,6 +118,35 @@ public class WmsImageController {
         double spanLon = Math.max(1e-6, maxLon - minLon);
         double spanLat = Math.max(1e-6, maxLat - minLat);
 
+        byte[] pngBytes;
+        try {
+            pngBytes = renderTilePng(width, height, transparent, layerFilter, minLon, minLat, maxLon, maxLat, spanLon, spanLat);
+        } catch (RuntimeException | IOException ex) {
+            WmsTileCacheService.CachedTile stale = tileCacheService.getStaleIfError(cacheKey);
+            if (stale != null) {
+                return ResponseEntity.ok()
+                        .header(HttpHeaders.ETAG, stale.etag())
+                        .header(HttpHeaders.CACHE_CONTROL, "public, max-age=60, stale-if-error=300")
+                        .header("Warning", "111 - \"Revalidation Failed: serving stale-if-error tile\"")
+                        .header("X-Tile-Cache", "STALE_IF_ERROR")
+                        .contentType(MediaType.IMAGE_PNG)
+                        .body(stale.pngBytes());
+            }
+            throw ex;
+        }
+        tileCacheService.putTile(epoch, cacheKey, etag, pngBytes);
+
+        return ResponseEntity.ok()
+                .header(HttpHeaders.ETAG, etag)
+                .header(HttpHeaders.CACHE_CONTROL, "public, max-age=60, stale-if-error=300")
+                .header("X-Tile-Cache", "MISS")
+                .contentType(MediaType.IMAGE_PNG)
+                .body(pngBytes);
+    }
+
+    private byte[] renderTilePng(
+            int width, int height, boolean transparent, String layerFilter,
+            double minLon, double minLat, double maxLon, double maxLat, double spanLon, double spanLat) throws IOException {
         BufferedImage img = new BufferedImage(width, height, BufferedImage.TYPE_INT_ARGB);
         Graphics2D g = img.createGraphics();
         try {
@@ -161,15 +190,7 @@ public class WmsImageController {
 
         ByteArrayOutputStream baos = new ByteArrayOutputStream();
         ImageIO.write(img, "png", baos);
-        byte[] pngBytes = baos.toByteArray();
-        tileCacheService.putTile(cacheKey, etag, pngBytes);
-
-        return ResponseEntity.ok()
-                .header(HttpHeaders.ETAG, etag)
-                .header(HttpHeaders.CACHE_CONTROL, "public, max-age=60, stale-if-error=300")
-                .header("X-Tile-Cache", "MISS")
-                .contentType(MediaType.IMAGE_PNG)
-                .body(pngBytes);
+        return baos.toByteArray();
     }
 
     private ResponseEntity<Map<String, Object>> handleGetFeatureInfo(Map<String, String> params) {

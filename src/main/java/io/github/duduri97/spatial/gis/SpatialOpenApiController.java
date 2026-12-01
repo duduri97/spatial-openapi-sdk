@@ -1,15 +1,25 @@
 package io.github.duduri97.spatial.gis;
 
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.web.servlet.mvc.method.annotation.StreamingResponseBody;
 
+import java.io.BufferedWriter;
+import java.io.OutputStreamWriter;
+import java.nio.charset.StandardCharsets;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.regex.Pattern;
 
 @RestController
 @RequestMapping("/openapi/v1")
 public class SpatialOpenApiController {
+
+    private static final Pattern SAFE_FILENAME = Pattern.compile("[^A-Za-z0-9_-]");
 
     private final SpatialFeatureRepository featureRepository;
     private final CoordinateTransformService transformService;
@@ -117,6 +127,95 @@ public class SpatialOpenApiController {
         response.put("count", results.size());
         response.put("features", results);
         return response;
+    }
+
+    /**
+     * Bounded-heap chunked streaming export (NDJSON / UTF-8 BOM CSV) with CWE-113 header-splitting sanitization,
+     * CWE-190 Math.multiplyExact overflow guard, and spreadsheet formula-injection neutralization.
+     */
+    @GetMapping("/features/export")
+    public ResponseEntity<StreamingResponseBody> exportFeaturesStream(
+            @RequestParam(defaultValue = "ndjson") String format,
+            @RequestParam(required = false) String layer,
+            @RequestParam(defaultValue = "spatial-export") String filename,
+            @RequestParam(defaultValue = "1") int repeatMultiplier) {
+
+        if (repeatMultiplier < 1 || repeatMultiplier > 200) {
+            throw new IllegalArgumentException("repeatMultiplier must be between 1 and 200");
+        }
+        boolean csvMode = "csv".equalsIgnoreCase(format);
+        if (!csvMode && !"ndjson".equalsIgnoreCase(format)) {
+            throw new IllegalArgumentException("Supported export formats: ndjson, csv");
+        }
+
+        String normalizedLayer = (layer == null || layer.isBlank() || "ALL".equalsIgnoreCase(layer))
+                ? null : layer.trim().toUpperCase();
+        List<SpatialFeature> features = featureRepository.findInBoundingBox(normalizedLayer, -180, -90, 180, 90);
+        int estimatedRows = Math.multiplyExact(features.size(), repeatMultiplier);
+
+        // CWE-113 defense: strip CR/LF and all non-alphanumeric characters from filename
+        String cleanBase = SAFE_FILENAME.matcher(filename == null ? "" : filename).replaceAll("");
+        if (cleanBase.isEmpty()) {
+            cleanBase = "spatial-export";
+        }
+        if (cleanBase.length() > 32) {
+            cleanBase = cleanBase.substring(0, 32);
+        }
+        String ext = csvMode ? ".csv" : ".ndjson";
+
+        StreamingResponseBody stream = outputStream -> {
+            BufferedWriter writer = new BufferedWriter(new OutputStreamWriter(outputStream, StandardCharsets.UTF_8), 8192);
+            if (csvMode) {
+                writer.write('\uFEFF');
+                writer.write("id,layerCode,name,category,longitude,latitude,elevation\r\n");
+            }
+            for (int r = 0; r < repeatMultiplier; r++) {
+                for (SpatialFeature f : features) {
+                    if (csvMode) {
+                        writer.write(csvCell(String.valueOf(f.getId())) + ","
+                                + csvCell(f.getLayerCode()) + ","
+                                + csvCell(f.getName()) + ","
+                                + csvCell(f.getCategory()) + ","
+                                + f.getLongitude() + ","
+                                + f.getLatitude() + ","
+                                + f.getElevation() + "\r\n");
+                    } else {
+                        writer.write("{\"id\":" + f.getId()
+                                + ",\"layerCode\":\"" + escapeJson(f.getLayerCode())
+                                + "\",\"name\":\"" + escapeJson(f.getName())
+                                + "\",\"coordinates\":[" + f.getLongitude() + "," + f.getLatitude() + "," + f.getElevation() + "]}\n");
+                    }
+                }
+                writer.flush();
+            }
+        };
+
+        MediaType contentType = csvMode
+                ? MediaType.parseMediaType("text/csv;charset=UTF-8")
+                : MediaType.parseMediaType("application/x-ndjson;charset=UTF-8");
+
+        return ResponseEntity.ok()
+                .contentType(contentType)
+                .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"" + cleanBase + ext + "\"")
+                .header("X-Estimated-Rows", String.valueOf(estimatedRows))
+                .body(stream);
+    }
+
+    private static String csvCell(String raw) {
+        String s = raw == null ? "" : raw;
+        if (!s.isEmpty() && "=+-@\t\r\n".indexOf(s.charAt(0)) >= 0) {
+            s = "'" + s;
+        }
+        return "\"" + s.replace("\"", "\"\"") + "\"";
+    }
+
+    private static String escapeJson(String raw) {
+        if (raw == null) return "";
+        return raw.replace("\\", "\\\\")
+                .replace("\"", "\\\"")
+                .replace("\r", "\\r")
+                .replace("\n", "\\n")
+                .replace("\t", "\\t");
     }
 
     private Map<String, Object> toGeoJsonFeature(SpatialFeature f) {

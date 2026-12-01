@@ -3,7 +3,9 @@
 [![CI](https://github.com/duduri97/spatial-openapi-sdk/actions/workflows/ci.yml/badge.svg)](https://github.com/duduri97/spatial-openapi-sdk/actions/workflows/ci.yml)
 
 Java/Spring Boot 기반 **엔터프라이즈 공간정보 OpenAPI & OGC API - Features 게이트웨이 + 경량 JavaScript 지도 SDK** 레퍼런스 구현입니다.  
-평문 저장 없는 **`SHA-256` 상수시간 API 키 인증**, 초당 **Token Bucket** 및 일일 Quota 제어, **OGC API - Features Part 1·2 (`Content-Crs`)**, **OpenAPI 3.0 (`/swagger-ui.html`)**, 좌표계 변환(`EPSG:4326` ↔ `3857` ↔ `5179` ↔ `5186`) 및 **3D 로컬 원점(`RTC lx, ly, lz`) 정밀 변환**, 무잠금 배치 롤업 메트릭을 공개·합성 데이터로 재현했습니다.
+평문 저장 없는 **`SHA-256` 상수시간 API 키 인증**, 초당 **Token Bucket** 및 일일 Quota 제어, **OGC API - Features Part 1·2 (`Content-Crs`)**, **OpenAPI 3.0 (`/swagger-ui.html`)**, **리비전 연동 `ETag` (`304`) WMS 타일 캐시 & 청크 스트리밍 Export**, 좌표계 변환(`EPSG:4326` ↔ `3857` ↔ `5179` ↔ `5186`) 및 **3D 로컬 원점(`RTC lx, ly, lz`) 정밀 변환**을 공개·합성 데이터로 재현했습니다.
+
+![관제 및 API 모니터링 콘솔 프리뷰](docs/preview-v140-gateway.png)
 
 ## 4-Repo 생태계 내 역할
 
@@ -48,7 +50,10 @@ flowchart LR
 | `GET` | `/openapi/v1/features/geojson` | 레이어/BBox 기준 RFC 7946 GeoJSON 조회 |
 | `GET` | `/openapi/v1/features/nearby` | 중심 좌표 기준 반경(m) 내 공간 피처 검색 |
 | `GET` | `/openapi/v1/published-layers/{layer}/geojson` | `spatial-data-qa` 검수 통과 안전구역 배포본 조회 |
-| `GET` | `/geoserver/spatial/wms` | OGC WMS `GetMap`(`image/png`) · `GetCapabilities` · `GetFeatureInfo` 호환 엔드포인트 |
+| `GET` | `/openapi/v1/features/export` | **힙 상한 보장 청크 스트리밍 내보내기(`NDJSON`/`CSV`, `CWE-113`·`CWE-190` 방어, `v1.4.0`)** |
+| `GET` | `/geoserver/spatial/wms` | **리비전 연동 `ETag`(`304`)·LRU 타일 캐시 및 BBox 인덱스 `GetFeatureInfo` OGC WMS (`v1.4.0`)** |
+| `POST` | `/api/v1/layers/{layer}/invalidate` | `spatial-data-qa` 배포·롤백 시 WMS 타일 캐시 즉시 무효화 웹훅 (`v1.4.0`) |
+| `GET` | `/api/v1/wms/cache-stats` | WMS 타일 캐시 히트율·304 응답 수·리비전 에포크 조회 (`v1.4.0`) |
 | `POST` | `/api/v1/keys/apply` | `SHA-256` 해시 기반 API 키 발급 신청 (원문 1회 반환, `PENDING`) |
 | `POST` | `/api/v1/keys/{id}/approve` · `/revoke` | API 키 승인(`APPROVED`) · 회수(`REVOKED`) — 마스킹 요약 DTO 반환 |
 | `GET` | `/api/v1/metrics/summary` | 무잠금 배치 롤업 통계 및 로그 행 절감률 조회 |

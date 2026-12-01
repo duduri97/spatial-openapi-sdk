@@ -20,7 +20,11 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-@SpringBootTest(properties = "spring.datasource.url=jdbc:h2:mem:published-layers;DB_CLOSE_DELAY=-1;MODE=PostgreSQL")
+@SpringBootTest(properties = {
+        "spring.datasource.url=jdbc:h2:mem:published-layers;DB_CLOSE_DELAY=-1;MODE=PostgreSQL",
+        "spring.datasource.username=sa",
+        "spring.datasource.password="
+})
 @AutoConfigureMockMvc
 class PublishedLayerIntegrationTest {
 

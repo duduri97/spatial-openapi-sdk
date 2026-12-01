@@ -22,8 +22,8 @@ public class OpenApiDocController {
         doc.put("openapi", "3.0.3");
         doc.put("info", Map.of(
                 "title", "Spatial OpenAPI & OGC Features Gateway",
-                "version", "1.3.0",
-                "description", "Enterprise Spatial OpenAPI Gateway with SHA-256 Constant-Time Key Auth, Per-Second Token Bucket, OGC API - Features (Part 1 & 2 CRS), OGC WMS 1.3.0, and 3D RTC Local-Origin Transform."
+                "version", "1.4.0",
+                "description", "Enterprise Spatial OpenAPI Gateway with SHA-256 Constant-Time Key Auth, Token Bucket, OGC API - Features (Part 1 & 2 CRS), ETag-Cached OGC WMS, Chunked Streaming Export, and 3D RTC Transform."
         ));
         doc.put("servers", List.of(Map.of("url", "/", "description", "Current Gateway Instance")));
         doc.put("components", Map.of(
@@ -85,6 +85,21 @@ public class OpenApiDocController {
                         queryParam("offset", "integer", false, "0")
                 ))));
 
+        paths.put("/openapi/v1/features/export", Map.of("get", operation(
+                "Spatial OpenAPI", "Bounded-heap chunked streaming export (NDJSON / UTF-8 BOM CSV) with CWE-113 & CWE-190 guards", secured,
+                List.of(
+                        queryParam("format", "string", false, "ndjson"),
+                        queryParam("layer", "string", false, "ALL"),
+                        queryParam("filename", "string", false, "spatial-export")
+                ))));
+
+        paths.put("/api/v1/layers/{layer}/invalidate", Map.of("post", operation(
+                "OGC WMS", "Event-driven WMS tile cache invalidation webhook triggered by spatial-data-qa", List.of(),
+                List.of(pathParam("layer", "equipment-safety-zones")))));
+
+        paths.put("/api/v1/wms/cache-stats", Map.of("get", operation(
+                "OGC WMS", "Inspect bounded LRU WMS tile cache hit ratio, 304 count, and revision epoch", List.of(), List.of())));
+
         paths.put("/geoserver/spatial/wms", Map.of("get", operation(
                 "OGC WMS", "Built-in OGC WMS 1.1.1 / 1.3.0 GetCapabilities, GetMap (PNG), and GetFeatureInfo", List.of(),
                 List.of(
@@ -116,7 +131,7 @@ public class OpenApiDocController {
                 <head>
                   <meta charset="UTF-8" />
                   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-                  <title>Spatial OpenAPI Gateway — Swagger UI (v1.3.0)</title>
+                  <title>Spatial OpenAPI Gateway — Swagger UI (v1.4.0)</title>
                   <link rel="stylesheet" href="https://unpkg.com/swagger-ui-dist@5.18.2/swagger-ui.css" />
                   <style>
                     body { margin: 0; background: #f8fafc; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
@@ -127,7 +142,7 @@ public class OpenApiDocController {
                 </head>
                 <body>
                   <div class="top-banner">
-                    <div><strong>Spatial OpenAPI &amp; OGC Features Gateway v1.3.0</strong> · Demo Key: <code>demo-spatial-key-2026</code></div>
+                    <div><strong>Spatial OpenAPI &amp; OGC Features Gateway v1.4.0</strong> · Demo Key: <code>demo-spatial-key-2026</code></div>
                     <a href="/v3/api-docs" target="_blank" rel="noreferrer">Raw OpenAPI 3.0 JSON (/v3/api-docs)</a>
                   </div>
                   <div id="swagger-ui"></div>

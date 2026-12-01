@@ -2,6 +2,14 @@
 
 All notable changes to `spatial-openapi-sdk` will be documented in this file.
 
+## [1.4.0] - 2026-12-01
+
+### Added
+- **Revision-Aware `ETag` (`304 Not Modified`) & Bounded LRU WMS Tile Cache** (`WmsTileCacheService`, `WmsImageController`, `/api/v1/wms/cache-stats`): eliminates redundant PNG rendering on repeated map views, supports `EPSG:4326/3857/5179/5186` WMS BBOX, and replaces full-table `GetFeatureInfo` scan with BBox index pre-filtering.
+- **Event-Driven Layer Cache Invalidation Webhook** (`POST /api/v1/layers/{layer}/invalidate`): receives after-commit invalidations from `spatial-data-qa`.
+- **Bounded-Heap Chunked Streaming Export** (`GET /openapi/v1/features/export`): `StreamingResponseBody` NDJSON/CSV streaming with `CWE-113` CRLF filename sanitization, `CWE-190` `Math.multiplyExact` overflow guard, and formula-injection neutralization.
+- **PostgreSQL 16 Service Container CI Verification** alongside H2 + multi-stage `Dockerfile`.
+
 ## [1.3.0] - 2026-12-01
 
 ### Added

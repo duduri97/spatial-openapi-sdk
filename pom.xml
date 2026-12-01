@@ -10,9 +10,9 @@
 	</parent>
 	<groupId>io.github.duduri97</groupId>
 	<artifactId>spatial-openapi-sdk</artifactId>
-	<version>0.0.1-SNAPSHOT</version>
+	<version>1.4.0</version>
 	<name>spatial-openapi-sdk</name>
-	<description/>
+	<description>Enterprise Spatial OpenAPI &amp; OGC Features Gateway with SHA-256 Auth, WMS ETag Cache, and RTC Transform</description>
 	<url/>
 	<licenses>
 		<license/>

@@ -13,7 +13,7 @@ public class CorsConfig implements WebMvcConfigurer {
                 .allowedOriginPatterns("http://localhost:*", "http://127.0.0.1:*", "https://duduri97.github.io")
                 .allowedMethods("GET", "POST", "OPTIONS")
                 .allowedHeaders("*")
-                .exposedHeaders("Content-Crs", "X-Request-Id", "Retry-After")
+                .exposedHeaders("Content-Crs", "X-Request-Id", "Retry-After", "ETag", "X-Tile-Cache", "X-Estimated-Rows", "Content-Disposition")
                 .maxAge(3600);
     }
 }

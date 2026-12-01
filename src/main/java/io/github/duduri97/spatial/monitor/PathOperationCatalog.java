@@ -17,10 +17,13 @@ public final class PathOperationCatalog {
             Map.entry("/openapi/v1/published-layers/", new OperationMeta("발행 안전구역 레이어 조회", "QA_LAYER")),
             Map.entry("/openapi/v1/transform/local-origin", new OperationMeta("3D 로컬 원점(RTC) 정밀 변환", "SPATIAL_API")),
             Map.entry("/openapi/v1/transform", new OperationMeta("좌표계 변환 (CRS Transform)", "SPATIAL_API")),
+            Map.entry("/openapi/v1/features/export", new OperationMeta("대용량 공간피처 스트리밍 내보내기", "SPATIAL_EXPORT")),
             Map.entry("/openapi/v1/features/nearby", new OperationMeta("반경 공간피처 검색", "SPATIAL_API")),
             Map.entry("/openapi/v1/features/geojson", new OperationMeta("레이어 GeoJSON 조회", "SPATIAL_API")),
             Map.entry("/openapi/v1/layers", new OperationMeta("공간 레이어 카탈로그 조회", "SPATIAL_API")),
             Map.entry("/geoserver/spatial/wms", new OperationMeta("OGC WMS 2D 지도 타일/피처", "WMS_MAP")),
+            Map.entry("/api/v1/layers/", new OperationMeta("QA 레이어 배포 캐시 무효화 웹훅", "QA_LAYER")),
+            Map.entry("/api/v1/wms/cache-stats", new OperationMeta("WMS 타일 캐시 히트율 조회", "WMS_MAP")),
             Map.entry("/api/v1/keys/apply", new OperationMeta("OpenAPI 인증키 발급 신청", "AUTH_ADMIN")),
             Map.entry("/api/v1/keys/", new OperationMeta("OpenAPI 인증키 승인·회수", "AUTH_ADMIN")),
             Map.entry("/api/v1/monitor/beacon", new OperationMeta("사용자 화면 활동 비콘 수집", "USER_TELEMETRY"))

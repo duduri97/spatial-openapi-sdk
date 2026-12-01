@@ -4,22 +4,23 @@ import org.springframework.stereotype.Service;
 
 /**
  * Pure-Java coordinate transformation service supporting:
- * - EPSG:4326 (WGS84 Geographic lon/lat)
+ * - EPSG:4326 (WGS84 Geographic lon/lat & OGC CRS84)
  * - EPSG:3857 (Web Mercator)
  * - EPSG:5179 (Korea 2000 / Unified CS — Transverse Mercator on GRS80)
+ * - EPSG:5186 (Korea 2000 / Central Belt 2010 — Transverse Mercator on GRS80)
+ * Plus Relative-to-Center (RTC) local-origin 3D coordinate conversion to prevent WebGL float32 vertex jitter.
  */
 @Service
 public class CoordinateTransformService {
 
     private static final double WGS84_R = 6378137.0;
 
-    // GRS80 ellipsoid parameters for EPSG:5179
+    // GRS80 ellipsoid parameters for EPSG:5179 & EPSG:5186
     private static final double GRS80_A = 6378137.0;
     private static final double GRS80_F = 1.0 / 298.257222101;
     private static final double GRS80_E2 = 2 * GRS80_F - GRS80_F * GRS80_F;
     private static final double GRS80_EP2 = GRS80_E2 / (1.0 - GRS80_E2);
 
-    // EPSG:5179 (UTM-K) & EPSG:5186 (Korea 2000 Central Belt 2010) Transverse Mercator definitions
     private record TmSpec(double k0, double lat0Rad, double lon0Rad, double falseEasting, double falseNorthing) {}
 
     private static final TmSpec SPEC_5179 = new TmSpec(
@@ -29,7 +30,23 @@ public class CoordinateTransformService {
 
     public record Point2D(double x, double y, String crs) {}
 
+    public record LocalOriginResult(
+            String crs,
+            double anchorProjectedX,
+            double anchorProjectedY,
+            double projectedX,
+            double projectedY,
+            double lx,
+            double ly,
+            double lz,
+            double directFloat32WorstStepMm,
+            double rtcFloat32WorstStepMm
+    ) {}
+
     public Point2D transform(double x, double y, String fromCrs, String toCrs) {
+        if (!Double.isFinite(x) || !Double.isFinite(y)) {
+            throw new IllegalArgumentException("Coordinates must be finite numbers");
+        }
         String from = normalizeCrs(fromCrs);
         String to = normalizeCrs(toCrs);
         if (from.equals(to)) {
@@ -39,6 +56,55 @@ public class CoordinateTransformService {
         double[] wgs84 = toWgs84(x, y, from);
         double[] target = fromWgs84(wgs84[0], wgs84[1], to);
         return new Point2D(round6(target[0]), round6(target[1]), to);
+    }
+
+    /**
+     * Converts WGS84 (lon, lat, elevation) into Relative-to-Center (RTC) 3D local coordinates (lx, ly, lz)
+     * anchored at (anchorLon, anchorLat) in a projected meter CRS, and quantifies WebGL float32 precision step.
+     */
+    public LocalOriginResult toLocalOrigin(
+            double lon,
+            double lat,
+            double elevation,
+            double anchorLon,
+            double anchorLat,
+            String projectedCrs) {
+        validateLonLat(lon, lat);
+        validateLonLat(anchorLon, anchorLat);
+        if (!Double.isFinite(elevation)) {
+            throw new IllegalArgumentException("Elevation must be finite");
+        }
+        String crs = normalizeCrs(projectedCrs);
+        if ("EPSG:4326".equals(crs)) {
+            throw new IllegalArgumentException(
+                    "Local-origin 3D transform requires a projected meter CRS (EPSG:3857, EPSG:5179, or EPSG:5186)");
+        }
+
+        double[] anchorProj = fromWgs84(anchorLon, anchorLat, crs);
+        double[] targetProj = fromWgs84(lon, lat, crs);
+
+        double dx = targetProj[0] - anchorProj[0];
+        double dy = targetProj[1] - anchorProj[1];
+        // Three.js right-handed local space: +X = East, +Y = Up (elevation), -Z = North
+        double lx = round4(dx);
+        double ly = round4(elevation);
+        double lz = round4(-dy);
+
+        double directStepMeters = Math.max(Math.ulp((float) targetProj[0]), Math.ulp((float) targetProj[1]));
+        double rtcStepMeters = Math.max(1e-6, Math.max(Math.ulp((float) lx), Math.ulp((float) lz)));
+
+        return new LocalOriginResult(
+                crs,
+                round4(anchorProj[0]),
+                round4(anchorProj[1]),
+                round4(targetProj[0]),
+                round4(targetProj[1]),
+                lx,
+                ly,
+                lz,
+                round4(directStepMeters * 1000.0),
+                round6(rtcStepMeters * 1000.0)
+        );
     }
 
     public double haversineMeters(double lon1, double lat1, double lon2, double lat2) {
@@ -51,18 +117,39 @@ public class CoordinateTransformService {
         return 2.0 * 6371000.0 * Math.atan2(Math.sqrt(a), Math.sqrt(1.0 - a));
     }
 
-    private String normalizeCrs(String crs) {
+    public String normalizeCrs(String crs) {
         if (crs == null) {
             throw new IllegalArgumentException("CRS must not be null");
         }
-        String normalized = crs.trim().toUpperCase();
-        return switch (normalized) {
-            case "EPSG:4326", "4326", "WGS84" -> "EPSG:4326";
-            case "EPSG:3857", "3857" -> "EPSG:3857";
-            case "EPSG:5179", "5179", "UTM-K" -> "EPSG:5179";
-            case "EPSG:5186", "5186" -> "EPSG:5186";
-            default -> throw new IllegalArgumentException("Unsupported CRS: " + crs + " (supported: EPSG:4326, EPSG:3857, EPSG:5179, EPSG:5186)");
+        String trimmed = crs.trim();
+        if (trimmed.startsWith("<") && trimmed.endsWith(">")) {
+            trimmed = trimmed.substring(1, trimmed.length() - 1).trim();
+        }
+        String upper = trimmed.toUpperCase();
+        return switch (upper) {
+            case "EPSG:4326", "4326", "WGS84", "CRS84",
+                 "HTTP://WWW.OPENGIS.NET/DEF/CRS/OGC/1.3/CRS84",
+                 "HTTP://WWW.OPENGIS.NET/DEF/CRS/EPSG/0/4326" -> "EPSG:4326";
+            case "EPSG:3857", "3857",
+                 "HTTP://WWW.OPENGIS.NET/DEF/CRS/EPSG/0/3857" -> "EPSG:3857";
+            case "EPSG:5179", "5179", "UTM-K",
+                 "HTTP://WWW.OPENGIS.NET/DEF/CRS/EPSG/0/5179" -> "EPSG:5179";
+            case "EPSG:5186", "5186",
+                 "HTTP://WWW.OPENGIS.NET/DEF/CRS/EPSG/0/5186" -> "EPSG:5186";
+            default -> throw new IllegalArgumentException(
+                    "Unsupported CRS: " + crs + " (supported: EPSG:4326, EPSG:3857, EPSG:5179, EPSG:5186)");
         };
+    }
+
+    public String toOgcCrsHeader(String normalizedCrs) {
+        String code = normalizeCrs(normalizedCrs).substring("EPSG:".length());
+        return "<http://www.opengis.net/def/crs/EPSG/0/" + code + ">";
+    }
+
+    private void validateLonLat(double lon, double lat) {
+        if (!Double.isFinite(lon) || !Double.isFinite(lat) || lon < -180.0 || lon > 180.0 || lat < -85.0511 || lat > 85.0511) {
+            throw new IllegalArgumentException("Longitude/latitude out of valid projection bounds");
+        }
     }
 
     private double[] toWgs84(double x, double y, String from) {
@@ -171,6 +258,10 @@ public class CoordinateTransformService {
                 + (15.0 * GRS80_E2 * GRS80_E2 / 256.0 + 45.0 * Math.pow(GRS80_E2, 3) / 1024.0) * Math.sin(4.0 * phi)
                 - (35.0 * Math.pow(GRS80_E2, 3) / 3072.0) * Math.sin(6.0 * phi)
         );
+    }
+
+    private double round4(double v) {
+        return Math.round(v * 10_000.0) / 10_000.0;
     }
 
     private double round6(double v) {

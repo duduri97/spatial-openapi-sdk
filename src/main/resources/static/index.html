@@ -26,7 +26,10 @@
   <aside>
     <div>
       <h1>Spatial OpenAPI &amp; Map SDK</h1>
-      <span class="badge">Spring Boot · OpenLayers · EPSG:4326/3857/5179</span>
+      <span class="badge">Spring Boot · OGC Features · EPSG:4326/3857/5179/5186</span>
+      <div style="margin-top:6px;font-size:0.78rem;">
+        <a href="/swagger-ui.html" target="_blank" rel="noreferrer" style="color:#34d399;">Swagger UI 열기 (/swagger-ui.html)</a>
+      </div>
     </div>
 
     <div class="card">
@@ -53,6 +56,7 @@
       <label style="margin-top:8px;">목표 좌표계</label>
       <select id="toCrs">
         <option value="EPSG:5179">EPSG:5179 (UTM-K)</option>
+        <option value="EPSG:5186">EPSG:5186 (중부원점 2010)</option>
         <option value="EPSG:3857">EPSG:3857 (Web Mercator)</option>
       </select>
       <button id="transformBtn">좌표 변환 실행</button>

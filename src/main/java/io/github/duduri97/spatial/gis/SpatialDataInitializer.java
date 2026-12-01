@@ -1,7 +1,6 @@
 package io.github.duduri97.spatial.gis;
 
-import io.github.duduri97.spatial.apikey.ApiKey;
-import io.github.duduri97.spatial.apikey.ApiKeyRepository;
+import io.github.duduri97.spatial.apikey.ApiKeyService;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.CommandLineRunner;
 import org.springframework.stereotype.Component;
@@ -9,31 +8,27 @@ import org.springframework.stereotype.Component;
 import java.util.List;
 
 /**
- * Seeds public-coordinate synthetic spatial features and a demo API key on startup.
+ * Seeds public-coordinate synthetic spatial features and a SHA-256 hashed demo API key on startup.
  */
 @Component
 public class SpatialDataInitializer implements CommandLineRunner {
 
     private final SpatialFeatureRepository featureRepository;
-    private final ApiKeyRepository apiKeyRepository;
+    private final ApiKeyService apiKeyService;
     private final String demoApiKey;
 
     public SpatialDataInitializer(
             SpatialFeatureRepository featureRepository,
-            ApiKeyRepository apiKeyRepository,
+            ApiKeyService apiKeyService,
             @Value("${spatial.demo.api-key:demo-spatial-key-2026}") String demoApiKey) {
         this.featureRepository = featureRepository;
-        this.apiKeyRepository = apiKeyRepository;
+        this.apiKeyService = apiKeyService;
         this.demoApiKey = demoApiKey;
     }
 
     @Override
     public void run(String... args) {
-        if (apiKeyRepository.findByKeyValue(demoApiKey).isEmpty()) {
-            apiKeyRepository.save(new ApiKey(
-                    demoApiKey, "SDK Demo Playground", "duduri97", ApiKey.Status.APPROVED, 10_000
-            ));
-        }
+        apiKeyService.ensureSeededKey(demoApiKey, "SDK Demo Playground", "duduri97", 10_000);
 
         if (featureRepository.count() == 0) {
             featureRepository.saveAll(List.of(

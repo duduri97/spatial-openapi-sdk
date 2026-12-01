@@ -1,7 +1,10 @@
 package io.github.duduri97.spatial.apikey;
 
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.Max;
+import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Size;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.*;
 
@@ -18,29 +21,29 @@ public class ApiKeyController {
     }
 
     public record ApplyKeyRequest(
-            @NotBlank String applicationName,
-            @NotBlank String ownerName,
-            Integer dailyQuota
+            @NotBlank @Size(max = 100) String applicationName,
+            @NotBlank @Size(max = 100) String ownerName,
+            @Min(1) @Max(100_000) Integer dailyQuota
     ) {}
 
     @PostMapping("/apply")
     @ResponseStatus(HttpStatus.CREATED)
-    public ApiKey apply(@Valid @RequestBody ApplyKeyRequest request) {
+    public ApiKeyService.IssuedApiKey apply(@Valid @RequestBody ApplyKeyRequest request) {
         return apiKeyService.apply(request.applicationName(), request.ownerName(), request.dailyQuota());
     }
 
     @PostMapping("/{id}/approve")
-    public ApiKey approve(@PathVariable Long id) {
+    public ApiKeyService.ApiKeySummary approve(@PathVariable Long id) {
         return apiKeyService.approve(id);
     }
 
     @PostMapping("/{id}/revoke")
-    public ApiKey revoke(@PathVariable Long id) {
+    public ApiKeyService.ApiKeySummary revoke(@PathVariable Long id) {
         return apiKeyService.revoke(id);
     }
 
     @GetMapping
-    public List<ApiKey> listAll() {
+    public List<ApiKeyService.ApiKeySummary> listAll() {
         return apiKeyService.listAll();
     }
 }

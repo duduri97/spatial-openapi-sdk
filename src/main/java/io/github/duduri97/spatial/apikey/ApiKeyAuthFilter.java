@@ -54,14 +54,15 @@ public class ApiKeyAuthFilter extends OncePerRequestFilter {
             return;
         }
 
-        ApiKey apiKey = apiKeyService.findByKeyValue(keyValue);
+        ApiKey apiKey = apiKeyService.authenticate(keyValue);
         if (apiKey == null) {
             monitorService.recordApiAccess(reqId, "invalid-key", request.getMethod(), request.getRequestURI(), null, 401, 1L, "API_KEY_INVALID");
             writeJsonError(response, 401, "API_KEY_INVALID", "Unknown API key.");
             return;
         }
 
-        String maskedActor = maskKeyIdentifier(keyValue);
+        String maskedActor = apiKey.getMaskedKey();
+        String trackingKey = apiKey.getTrackingIdentifier();
 
         if (apiKey.getStatus() != ApiKey.Status.APPROVED) {
             monitorService.recordApiAccess(reqId, maskedActor, request.getMethod(), request.getRequestURI(), null, 403, 1L, "API_KEY_NOT_APPROVED");
@@ -69,15 +70,14 @@ public class ApiKeyAuthFilter extends OncePerRequestFilter {
             return;
         }
 
-        if (!rateLimiter.tryAcquire(keyValue)) {
+        if (!rateLimiter.tryAcquire(trackingKey)) {
             response.setHeader("Retry-After", "1");
             monitorService.recordApiAccess(reqId, maskedActor, request.getMethod(), request.getRequestURI(), layerParam, 429, 1L, "RATE_LIMIT_EXCEEDED");
             writeJsonError(response, 429, "RATE_LIMIT_EXCEEDED", "Per-second token bucket rate limit exceeded.");
             return;
         }
 
-        long usedToday = metricsService.getTodayRequestCount(keyValue);
-        if (usedToday >= apiKey.getDailyQuota()) {
+        if (!metricsService.tryConsumeDailyQuota(trackingKey, apiKey.getDailyQuota())) {
             monitorService.recordApiAccess(reqId, maskedActor, request.getMethod(), request.getRequestURI(), layerParam, 429, 1L, "DAILY_QUOTA_EXCEEDED");
             writeJsonError(response, 429, "DAILY_QUOTA_EXCEEDED", "Daily quota limit reached: " + apiKey.getDailyQuota());
             return;
@@ -93,7 +93,7 @@ public class ApiKeyAuthFilter extends OncePerRequestFilter {
             throw ex;
         } finally {
             long latencyMs = Math.max(1L, (System.nanoTime() - start) / 1_000_000L);
-            metricsService.record(keyValue, request.getRequestURI(), latencyMs, isError);
+            metricsService.recordAfterQuotaConsumed(trackingKey, request.getRequestURI(), latencyMs, isError);
             monitorService.recordApiAccess(
                     reqId,
                     maskedActor,
@@ -105,13 +105,6 @@ public class ApiKeyAuthFilter extends OncePerRequestFilter {
                     isError ? "HTTP_" + response.getStatus() : null
             );
         }
-    }
-
-    private String maskKeyIdentifier(String keyValue) {
-        if (keyValue == null || keyValue.length() <= 6) {
-            return "key-***";
-        }
-        return keyValue.substring(0, 6) + "***";
     }
 
     private void writeJsonError(HttpServletResponse response, int status, String code, String message) throws IOException {

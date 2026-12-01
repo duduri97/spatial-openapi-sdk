@@ -30,6 +30,17 @@ public class SpatialOpenApiController {
         return transformService.transform(x, y, from, to);
     }
 
+    @GetMapping("/transform/local-origin")
+    public CoordinateTransformService.LocalOriginResult transformLocalOrigin(
+            @RequestParam double lon,
+            @RequestParam double lat,
+            @RequestParam(defaultValue = "0.0") double elevation,
+            @RequestParam(defaultValue = "126.9780") double anchorLon,
+            @RequestParam(defaultValue = "37.5665") double anchorLat,
+            @RequestParam(defaultValue = "EPSG:5179") String crs) {
+        return transformService.toLocalOrigin(lon, lat, elevation, anchorLon, anchorLat, crs);
+    }
+
     @GetMapping("/layers")
     public List<Map<String, Object>> layers() {
         return featureRepository.countByLayer().stream()

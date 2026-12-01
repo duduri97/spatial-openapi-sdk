@@ -42,11 +42,39 @@ public class ApiUsageMetricsService {
         this.txTemplate = txTemplate;
     }
 
-    public void record(String apiKey, String rawEndpoint, long latencyMs, boolean isError) {
+    /**
+     * Atomically checks and reserves 1 unit from today's daily quota using CAS so concurrent bursts cannot overshoot.
+     */
+    public boolean tryConsumeDailyQuota(String apiKey, int dailyQuota) {
         LocalDate today = LocalDate.now();
         dailyKeyTotals.keySet().removeIf(k -> !k.date().equals(today));
-        dailyKeyTotals.computeIfAbsent(new DailyKey(apiKey, today), this::loadInitialDailyCount)
-                .incrementAndGet();
+        AtomicLong counter = dailyKeyTotals.computeIfAbsent(new DailyKey(apiKey, today), this::loadInitialDailyCount);
+        while (true) {
+            long current = counter.get();
+            if (current >= dailyQuota) {
+                return false;
+            }
+            if (counter.compareAndSet(current, current + 1)) {
+                return true;
+            }
+        }
+    }
+
+    public void record(String apiKey, String rawEndpoint, long latencyMs, boolean isError) {
+        recordRollupDelta(apiKey, rawEndpoint, latencyMs, isError, true);
+    }
+
+    public void recordAfterQuotaConsumed(String apiKey, String rawEndpoint, long latencyMs, boolean isError) {
+        recordRollupDelta(apiKey, rawEndpoint, latencyMs, isError, false);
+    }
+
+    private void recordRollupDelta(String apiKey, String rawEndpoint, long latencyMs, boolean isError, boolean incrementDaily) {
+        LocalDate today = LocalDate.now();
+        if (incrementDaily) {
+            dailyKeyTotals.keySet().removeIf(k -> !k.date().equals(today));
+            dailyKeyTotals.computeIfAbsent(new DailyKey(apiKey, today), this::loadInitialDailyCount)
+                    .incrementAndGet();
+        }
 
         String safeEndpoint = normalizeEndpoint(rawEndpoint);
         RollupKey candidateKey = new RollupKey(apiKey, safeEndpoint, today);
@@ -118,6 +146,11 @@ public class ApiUsageMetricsService {
         }
         if (raw.startsWith("/openapi/v1/published-layers/")) {
             return "/openapi/v1/published-layers/{layer}/geojson";
+        }
+        if (raw.startsWith("/openapi/ogc/collections/")) {
+            return raw.endsWith("/items")
+                    ? "/openapi/ogc/collections/{collectionId}/items"
+                    : "/openapi/ogc/collections/{collectionId}";
         }
         return raw.length() <= 115 ? raw : raw.substring(0, 115);
     }

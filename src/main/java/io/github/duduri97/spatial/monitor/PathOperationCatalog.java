@@ -12,7 +12,10 @@ public final class PathOperationCatalog {
     public record OperationMeta(String operationName, String domainCategory) {}
 
     private static final List<Map.Entry<String, OperationMeta>> PREFIX_RULES = List.of(
+            Map.entry("/openapi/ogc/collections/", new OperationMeta("OGC API Features 표준 피처 조회", "OGC_FEATURES")),
+            Map.entry("/openapi/ogc", new OperationMeta("OGC API Features 메타·적합성 조회", "OGC_FEATURES")),
             Map.entry("/openapi/v1/published-layers/", new OperationMeta("발행 안전구역 레이어 조회", "QA_LAYER")),
+            Map.entry("/openapi/v1/transform/local-origin", new OperationMeta("3D 로컬 원점(RTC) 정밀 변환", "SPATIAL_API")),
             Map.entry("/openapi/v1/transform", new OperationMeta("좌표계 변환 (CRS Transform)", "SPATIAL_API")),
             Map.entry("/openapi/v1/features/nearby", new OperationMeta("반경 공간피처 검색", "SPATIAL_API")),
             Map.entry("/openapi/v1/features/geojson", new OperationMeta("레이어 GeoJSON 조회", "SPATIAL_API")),

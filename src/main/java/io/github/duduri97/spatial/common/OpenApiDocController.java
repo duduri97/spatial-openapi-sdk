@@ -1,0 +1,197 @@
+package io.github.duduri97.spatial.common;
+
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.RestController;
+
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * Native OpenAPI 3.0.3 JSON specification (/v3/api-docs) and interactive Swagger UI (/swagger-ui.html),
+ * compatible with Spring Boot 4.2 / Jackson 3 without reflective classpath conflicts.
+ */
+@RestController
+public class OpenApiDocController {
+
+    @GetMapping(value = "/v3/api-docs", produces = MediaType.APPLICATION_JSON_VALUE)
+    public Map<String, Object> apiDocs() {
+        Map<String, Object> doc = new LinkedHashMap<>();
+        doc.put("openapi", "3.0.3");
+        doc.put("info", Map.of(
+                "title", "Spatial OpenAPI & OGC Features Gateway",
+                "version", "1.3.0",
+                "description", "Enterprise Spatial OpenAPI Gateway with SHA-256 Constant-Time Key Auth, Per-Second Token Bucket, OGC API - Features (Part 1 & 2 CRS), OGC WMS 1.3.0, and 3D RTC Local-Origin Transform."
+        ));
+        doc.put("servers", List.of(Map.of("url", "/", "description", "Current Gateway Instance")));
+        doc.put("components", Map.of(
+                "securitySchemes", Map.of(
+                        "ApiKeyAuth", Map.of(
+                                "type", "apiKey",
+                                "in", "header",
+                                "name", "X-API-Key",
+                                "description", "Approved API key (demo default: demo-spatial-key-2026)"
+                        )
+                )
+        ));
+
+        List<Map<String, List<String>>> secured = List.of(Map.of("ApiKeyAuth", List.of()));
+        Map<String, Object> paths = new LinkedHashMap<>();
+
+        paths.put("/openapi/v1/transform", Map.of("get", operation(
+                "Spatial OpenAPI", "Transform 2D coordinates across EPSG:4326, 3857, 5179, and 5186", secured,
+                List.of(
+                        queryParam("x", "number", true, "126.9780"),
+                        queryParam("y", "number", true, "37.5665"),
+                        queryParam("from", "string", false, "EPSG:4326"),
+                        queryParam("to", "string", false, "EPSG:5179")
+                ))));
+
+        paths.put("/openapi/v1/transform/local-origin", Map.of("get", operation(
+                "Spatial OpenAPI", "Convert WGS84 to 3D Relative-to-Center (lx, ly, lz) meter offsets & float32 jitter metrics", secured,
+                List.of(
+                        queryParam("lon", "number", true, "126.9792"),
+                        queryParam("lat", "number", true, "37.5655"),
+                        queryParam("elevation", "number", false, "14.5"),
+                        queryParam("anchorLon", "number", false, "126.9780"),
+                        queryParam("anchorLat", "number", false, "37.5665"),
+                        queryParam("crs", "string", false, "EPSG:5179")
+                ))));
+
+        paths.put("/openapi/v1/features/geojson", Map.of("get", operation(
+                "Spatial OpenAPI", "Query spatial features as GeoJSON within bounding box", secured,
+                List.of(queryParam("layer", "string", false, "LANDMARK")))));
+
+        paths.put("/openapi/v1/features/nearby", Map.of("get", operation(
+                "Spatial OpenAPI", "Two-stage BBox + Haversine radius search", secured,
+                List.of(
+                        queryParam("lon", "number", true, "126.9780"),
+                        queryParam("lat", "number", true, "37.5665"),
+                        queryParam("radiusMeters", "number", false, "2500")
+                ))));
+
+        paths.put("/openapi/ogc/collections", Map.of("get", operation(
+                "OGC API - Features", "List OGC feature collections & supported CRS URIs", secured, List.of())));
+
+        paths.put("/openapi/ogc/collections/{collectionId}/items", Map.of("get", operation(
+                "OGC API - Features", "Fetch OGC collection items with Part 2 CRS transformation and Content-Crs header", secured,
+                List.of(
+                        pathParam("collectionId", "spatial-features"),
+                        queryParam("crs", "string", false, "EPSG:5179"),
+                        queryParam("bbox", "string", false, "126.90,37.49,127.05,37.60"),
+                        queryParam("limit", "integer", false, "50"),
+                        queryParam("offset", "integer", false, "0")
+                ))));
+
+        paths.put("/geoserver/spatial/wms", Map.of("get", operation(
+                "OGC WMS", "Built-in OGC WMS 1.1.1 / 1.3.0 GetCapabilities, GetMap (PNG), and GetFeatureInfo", List.of(),
+                List.of(
+                        queryParam("SERVICE", "string", true, "WMS"),
+                        queryParam("REQUEST", "string", true, "GetCapabilities")
+                ))));
+
+        paths.put("/api/v1/keys/apply", Map.of("post", operation(
+                "API Key Admin", "Issue a new SHA-256 hashed API key (plaintext returned once)", List.of(), List.of())));
+
+        paths.put("/api/v1/keys", Map.of("get", operation(
+                "API Key Admin", "List masked API key summaries (zero plaintext or hash exposure)", List.of(), List.of())));
+
+        paths.put("/api/v1/metrics/summary", Map.of("get", operation(
+                "Telemetry & Security", "Query lock-free daily rollup usage metrics", List.of(), List.of())));
+
+        paths.put("/api/v1/monitor/dashboard", Map.of("get", operation(
+                "Telemetry & Security", "Query correlated user & OpenAPI security forensic dashboard", List.of(), List.of())));
+
+        doc.put("paths", paths);
+        return doc;
+    }
+
+    @GetMapping(value = "/swagger-ui.html", produces = MediaType.TEXT_HTML_VALUE)
+    public ResponseEntity<String> swaggerUi() {
+        String html = """
+                <!DOCTYPE html>
+                <html lang="ko">
+                <head>
+                  <meta charset="UTF-8" />
+                  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+                  <title>Spatial OpenAPI Gateway — Swagger UI (v1.3.0)</title>
+                  <link rel="stylesheet" href="https://unpkg.com/swagger-ui-dist@5.18.2/swagger-ui.css" />
+                  <style>
+                    body { margin: 0; background: #f8fafc; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+                    .top-banner { background: #0f172a; color: #f8fafc; padding: 12px 20px; display: flex; justify-content: space-between; align-items: center; }
+                    .top-banner code { background: #1e293b; color: #38bdf8; padding: 3px 7px; border-radius: 4px; }
+                    .top-banner a { color: #34d399; text-decoration: none; font-size: 0.9rem; }
+                  </style>
+                </head>
+                <body>
+                  <div class="top-banner">
+                    <div><strong>Spatial OpenAPI &amp; OGC Features Gateway v1.3.0</strong> · Demo Key: <code>demo-spatial-key-2026</code></div>
+                    <a href="/v3/api-docs" target="_blank" rel="noreferrer">Raw OpenAPI 3.0 JSON (/v3/api-docs)</a>
+                  </div>
+                  <div id="swagger-ui"></div>
+                  <script src="https://unpkg.com/swagger-ui-dist@5.18.2/swagger-ui-bundle.js"></script>
+                  <script>
+                    window.addEventListener('load', function () {
+                      if (window.SwaggerUIBundle) {
+                        window.SwaggerUIBundle({
+                          url: '/v3/api-docs',
+                          dom_id: '#swagger-ui',
+                          deepLinking: true,
+                          persistAuthorization: false
+                        });
+                      } else {
+                        fetch('/v3/api-docs').then(r => r.json()).then(spec => {
+                          document.getElementById('swagger-ui').innerHTML =
+                            '<pre style="padding:20px">' + JSON.stringify(spec, null, 2) + '</pre>';
+                        });
+                      }
+                    });
+                  </script>
+                </body>
+                </html>
+                """;
+        return ResponseEntity.ok().contentType(MediaType.TEXT_HTML).body(html);
+    }
+
+    private Map<String, Object> operation(
+            String tag,
+            String summary,
+            List<Map<String, List<String>>> security,
+            List<Map<String, Object>> parameters) {
+        Map<String, Object> op = new LinkedHashMap<>();
+        op.put("tags", List.of(tag));
+        op.put("summary", summary);
+        if (!security.isEmpty()) {
+            op.put("security", security);
+        }
+        if (!parameters.isEmpty()) {
+            op.put("parameters", parameters);
+        }
+        op.put("responses", Map.of(
+                "200", Map.of("description", "Successful response"),
+                "401", Map.of("description", "Missing or invalid API key"),
+                "429", Map.of("description", "Token bucket or daily quota exceeded")
+        ));
+        return op;
+    }
+
+    private Map<String, Object> queryParam(String name, String type, boolean required, String example) {
+        return Map.of(
+                "name", name,
+                "in", "query",
+                "required", required,
+                "schema", Map.of("type", type, "example", example)
+        );
+    }
+
+    private Map<String, Object> pathParam(String name, String example) {
+        return Map.of(
+                "name", name,
+                "in", "path",
+                "required", true,
+                "schema", Map.of("type", "string", "example", example)
+        );
+    }
+}

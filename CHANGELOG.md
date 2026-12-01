@@ -2,11 +2,13 @@
 
 All notable changes to `spatial-openapi-sdk` will be documented in this file.
 
-## [Unreleased]
+## [1.3.0] - 2026-12-01
 
 ### Added
-
-- Optional read-only client for active spatial-data QA layers, with version metadata and the existing API-key quota.
+- **Zero-Plaintext `SHA-256` API Key Hashing & Constant-Time Verification**: stores only `keyPrefix` + `SHA-256` digest in `api_keys`, returns plaintext key once on `/apply`, masks identifiers across admin DTOs and `api_usage_rollups`, and verifies digests via `MessageDigest.isEqual` (with dummy digest timing guard).
+- **Standard OGC API - Features (Part 1 Core & Part 2 CRS)** (`/openapi/ogc/**`): landing page, conformance, collections, and `/collections/{collectionId}/items` supporting `EPSG:4326`, `EPSG:3857`, `EPSG:5179`, and `EPSG:5186` coordinate output with `Content-Crs` response headers.
+- **OpenAPI 3.0.3 Specification & Interactive Swagger UI** (`/v3/api-docs` & `/swagger-ui.html`) compatible with Spring Boot 4.2 / Jackson 3.
+- **3D Relative-to-Center (`RTC`) Local-Origin Transform** (`/openapi/v1/transform/local-origin` & `SpatialMapSDK.transformLocalOrigin()`): computes meter offsets (`lx, ly, lz`) and quantifies WebGL `Float32` quantization step reduction.
 
 ## [1.2.0] - 2026-12-01
 

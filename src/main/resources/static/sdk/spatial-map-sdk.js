@@ -40,6 +40,18 @@
       return this._request('/openapi/v1/transform', { x, y, from, to });
     }
 
+    transformLocalOrigin({ lon, lat, elevation = 0, anchorLon = 126.978, anchorLat = 37.5665, crs = 'EPSG:5179' }) {
+      return this._request('/openapi/v1/transform/local-origin', {
+        lon, lat, elevation, anchorLon, anchorLat, crs
+      });
+    }
+
+    getOgcCollectionItems(collectionId = 'spatial-features', { crs = 'EPSG:4326', bbox, limit = 50, offset = 0, layer } = {}) {
+      return this._request(`/openapi/ogc/collections/${encodeURIComponent(collectionId)}/items`, {
+        crs, bbox, limit, offset, layer
+      });
+    }
+
     getLayers() {
       return this._request('/openapi/v1/layers');
     }

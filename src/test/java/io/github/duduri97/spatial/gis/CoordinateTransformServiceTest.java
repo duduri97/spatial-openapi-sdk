@@ -36,6 +36,19 @@ class CoordinateTransformServiceTest {
     }
 
     @Test
+    void roundTripWgs84ToEpsg5186AndBack() {
+        // Seoul City Hall in EPSG:5186 (Central Belt 2010, lon0=127, FE=200000, FN=600000) is ~(198055, 551883)
+        var central = service.transform(126.9780, 37.5665, "EPSG:4326", "EPSG:5186");
+        assertThat(central.crs()).isEqualTo("EPSG:5186");
+        assertThat(central.x()).isCloseTo(198055.0, within(60.0));
+        assertThat(central.y()).isCloseTo(551883.0, within(60.0));
+
+        var back = service.transform(central.x(), central.y(), "EPSG:5186", "EPSG:4326");
+        assertThat(back.x()).isCloseTo(126.9780, within(0.0001));
+        assertThat(back.y()).isCloseTo(37.5665, within(0.0001));
+    }
+
+    @Test
     void calculatesHaversineDistanceBetweenSeoulLandmarks() {
         // Seoul City Hall to Gwanghwamun Gate is ~1.05 km
         double dist = service.haversineMeters(126.9780, 37.5665, 126.9769, 37.5759);

@@ -19,12 +19,13 @@ public class CoordinateTransformService {
     private static final double GRS80_E2 = 2 * GRS80_F - GRS80_F * GRS80_F;
     private static final double GRS80_EP2 = GRS80_E2 / (1.0 - GRS80_E2);
 
-    // EPSG:5179 projection constants (UTM-K)
-    private static final double K0_5179 = 0.9996;
-    private static final double LAT0_5179 = Math.toRadians(38.0);
-    private static final double LON0_5179 = Math.toRadians(127.5);
-    private static final double FALSE_EASTING_5179 = 1000000.0;
-    private static final double FALSE_NORTHING_5179 = 2000000.0;
+    // EPSG:5179 (UTM-K) & EPSG:5186 (Korea 2000 Central Belt 2010) Transverse Mercator definitions
+    private record TmSpec(double k0, double lat0Rad, double lon0Rad, double falseEasting, double falseNorthing) {}
+
+    private static final TmSpec SPEC_5179 = new TmSpec(
+            0.9996, Math.toRadians(38.0), Math.toRadians(127.5), 1_000_000.0, 2_000_000.0);
+    private static final TmSpec SPEC_5186 = new TmSpec(
+            1.0, Math.toRadians(38.0), Math.toRadians(127.0), 200_000.0, 600_000.0);
 
     public record Point2D(double x, double y, String crs) {}
 
@@ -59,7 +60,8 @@ public class CoordinateTransformService {
             case "EPSG:4326", "4326", "WGS84" -> "EPSG:4326";
             case "EPSG:3857", "3857" -> "EPSG:3857";
             case "EPSG:5179", "5179", "UTM-K" -> "EPSG:5179";
-            default -> throw new IllegalArgumentException("Unsupported CRS: " + crs + " (supported: EPSG:4326, EPSG:3857, EPSG:5179)");
+            case "EPSG:5186", "5186" -> "EPSG:5186";
+            default -> throw new IllegalArgumentException("Unsupported CRS: " + crs + " (supported: EPSG:4326, EPSG:3857, EPSG:5179, EPSG:5186)");
         };
     }
 
@@ -67,7 +69,8 @@ public class CoordinateTransformService {
         return switch (from) {
             case "EPSG:4326" -> new double[]{x, y};
             case "EPSG:3857" -> webMercatorToWgs84(x, y);
-            case "EPSG:5179" -> epsg5179ToWgs84(x, y);
+            case "EPSG:5179" -> tmToWgs84(x, y, SPEC_5179);
+            case "EPSG:5186" -> tmToWgs84(x, y, SPEC_5186);
             default -> throw new IllegalArgumentException("Unsupported CRS: " + from);
         };
     }
@@ -76,7 +79,8 @@ public class CoordinateTransformService {
         return switch (to) {
             case "EPSG:4326" -> new double[]{lon, lat};
             case "EPSG:3857" -> wgs84ToWebMercator(lon, lat);
-            case "EPSG:5179" -> wgs84ToEpsg5179(lon, lat);
+            case "EPSG:5179" -> wgs84ToTm(lon, lat, SPEC_5179);
+            case "EPSG:5186" -> wgs84ToTm(lon, lat, SPEC_5186);
             default -> throw new IllegalArgumentException("Unsupported CRS: " + to);
         };
     }
@@ -93,7 +97,7 @@ public class CoordinateTransformService {
         return new double[]{lon, lat};
     }
 
-    private double[] wgs84ToEpsg5179(double lonDeg, double latDeg) {
+    private double[] wgs84ToTm(double lonDeg, double latDeg, TmSpec spec) {
         double phi = Math.toRadians(latDeg);
         double lam = Math.toRadians(lonDeg);
         double sinPhi = Math.sin(phi);
@@ -103,17 +107,17 @@ public class CoordinateTransformService {
         double n = GRS80_A / Math.sqrt(1.0 - GRS80_E2 * sinPhi * sinPhi);
         double t = tanPhi * tanPhi;
         double c = GRS80_EP2 * cosPhi * cosPhi;
-        double a = cosPhi * (lam - LON0_5179);
+        double a = cosPhi * (lam - spec.lon0Rad());
 
         double m = meridionalArc(phi);
-        double m0 = meridionalArc(LAT0_5179);
+        double m0 = meridionalArc(spec.lat0Rad());
 
-        double x = FALSE_EASTING_5179 + K0_5179 * n * (
+        double x = spec.falseEasting() + spec.k0() * n * (
                 a
                 + (1.0 - t + c) * Math.pow(a, 3) / 6.0
                 + (5.0 - 18.0 * t + t * t + 72.0 * c - 58.0 * GRS80_EP2) * Math.pow(a, 5) / 120.0
         );
-        double y = FALSE_NORTHING_5179 + K0_5179 * (
+        double y = spec.falseNorthing() + spec.k0() * (
                 m - m0 + n * tanPhi * (
                         a * a / 2.0
                         + (5.0 - t + 9.0 * c + 4.0 * c * c) * Math.pow(a, 4) / 24.0
@@ -123,9 +127,9 @@ public class CoordinateTransformService {
         return new double[]{x, y};
     }
 
-    private double[] epsg5179ToWgs84(double x, double y) {
-        double m0 = meridionalArc(LAT0_5179);
-        double m = m0 + (y - FALSE_NORTHING_5179) / K0_5179;
+    private double[] tmToWgs84(double x, double y, TmSpec spec) {
+        double m0 = meridionalArc(spec.lat0Rad());
+        double m = m0 + (y - spec.falseNorthing()) / spec.k0();
         double mu = m / (GRS80_A * (1.0 - GRS80_E2 / 4.0 - 3.0 * GRS80_E2 * GRS80_E2 / 64.0
                 - 5.0 * Math.pow(GRS80_E2, 3) / 256.0));
 
@@ -144,14 +148,14 @@ public class CoordinateTransformService {
         double t1 = tanPhi1 * tanPhi1;
         double c1 = GRS80_EP2 * cosPhi1 * cosPhi1;
         double r1 = GRS80_A * (1.0 - GRS80_E2) / Math.pow(1.0 - GRS80_E2 * sinPhi1 * sinPhi1, 1.5);
-        double d = (x - FALSE_EASTING_5179) / (n1 * K0_5179);
+        double d = (x - spec.falseEasting()) / (n1 * spec.k0());
 
         double lat = phi1 - (n1 * tanPhi1 / r1) * (
                 d * d / 2.0
                 - (5.0 + 3.0 * t1 + 10.0 * c1 - 4.0 * c1 * c1 - 9.0 * GRS80_EP2) * Math.pow(d, 4) / 24.0
                 + (61.0 + 90.0 * t1 + 298.0 * c1 + 45.0 * t1 * t1 - 252.0 * GRS80_EP2 - 3.0 * c1 * c1) * Math.pow(d, 6) / 720.0
         );
-        double lon = LON0_5179 + (
+        double lon = spec.lon0Rad() + (
                 d
                 - (1.0 + 2.0 * t1 + c1) * Math.pow(d, 3) / 6.0
                 + (5.0 - 2.0 * c1 + 28.0 * t1 - 3.0 * c1 * c1 + 8.0 * GRS80_EP2 + 24.0 * t1 * t1) * Math.pow(d, 5) / 120.0

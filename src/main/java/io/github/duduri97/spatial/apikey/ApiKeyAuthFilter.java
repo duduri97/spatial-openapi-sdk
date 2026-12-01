@@ -19,14 +19,17 @@ public class ApiKeyAuthFilter extends OncePerRequestFilter {
     private final ApiKeyService apiKeyService;
     private final ApiUsageMetricsService metricsService;
     private final ActivityMonitorService monitorService;
+    private final TokenBucketRateLimiter rateLimiter;
 
     public ApiKeyAuthFilter(
             ApiKeyService apiKeyService,
             ApiUsageMetricsService metricsService,
-            ActivityMonitorService monitorService) {
+            ActivityMonitorService monitorService,
+            TokenBucketRateLimiter rateLimiter) {
         this.apiKeyService = apiKeyService;
         this.metricsService = metricsService;
         this.monitorService = monitorService;
+        this.rateLimiter = rateLimiter;
     }
 
     @Override
@@ -63,6 +66,13 @@ public class ApiKeyAuthFilter extends OncePerRequestFilter {
         if (apiKey.getStatus() != ApiKey.Status.APPROVED) {
             monitorService.recordApiAccess(reqId, maskedActor, request.getMethod(), request.getRequestURI(), null, 403, 1L, "API_KEY_NOT_APPROVED");
             writeJsonError(response, 403, "API_KEY_NOT_APPROVED", "API key status is " + apiKey.getStatus());
+            return;
+        }
+
+        if (!rateLimiter.tryAcquire(keyValue)) {
+            response.setHeader("Retry-After", "1");
+            monitorService.recordApiAccess(reqId, maskedActor, request.getMethod(), request.getRequestURI(), layerParam, 429, 1L, "RATE_LIMIT_EXCEEDED");
+            writeJsonError(response, 429, "RATE_LIMIT_EXCEEDED", "Per-second token bucket rate limit exceeded.");
             return;
         }
 

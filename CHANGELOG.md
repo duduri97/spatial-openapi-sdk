@@ -8,6 +8,14 @@ All notable changes to `spatial-openapi-sdk` will be documented in this file.
 
 - Optional read-only client for active spatial-data QA layers, with version metadata and the existing API-key quota.
 
+## [1.2.0] - 2026-12-01
+
+### Added
+- `TokenBucketRateLimiter`: bounded per-API-key token bucket burst protection (`429 RATE_LIMIT_EXCEEDED` + `Retry-After` header).
+- Lock-free atomic delta accumulator & rollback-safe `O(1)` batch DB flush in `ApiUsageMetricsService` (eliminating per-request `synchronized` DB I/O).
+- `EPSG:5186` (Korea 2000 Central Belt 2010) coordinate transformation support alongside `4326`, `3857`, and `5179`.
+- Zero-config seeded safety-zone fallback in `PublishedLayerService` and `mount2DMap()` helper in `SpatialMapSDK`.
+
 ## [1.1.0] - 2026-11-30
 
 ### Added

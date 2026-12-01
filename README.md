@@ -22,7 +22,8 @@ flowchart LR
 
 1. **API 키 수명주기 & 일일 Quota 제어**: `PENDING → APPROVED → REVOKED` 상태 전이로 승인 전/회수 후 호출을 필터 단계에서 차단(`401` / `403` / `429`).
 2. **운영 로그 행 폭증 방지 (Rollup 집계)**: `(apiKey, endpoint, usageDate)` 단위로 호출 수·에러 수·누적 지연시간을 집계해 저장 행 수를 절감합니다.
-3. **순수 Java 좌표 변환 엔진 (`EPSG:4326` / `3857` / `5179`)**: 외부 네이티브 의존성 없이 WGS84, Web Mercator, Korea 2000 UTM-K(`EPSG:5179`, GRS80) 간 정·역변환을 제공합니다.
+3. **순수 Java 좌표 변환 엔진 (`EPSG:4326` / `3857` / `5179` / `5186`)**: 외부 네이티브 의존성 없이 WGS84, Web Mercator, Korea 2000 UTM-K(`5179`) 및 중부원점(`5186`, GRS80) 간 정·역변환을 제공합니다.
+4. **2단계 유량 제어 & 무잠금 배치 롤업**: 초당 **Token Bucket(`Retry-After`)** + 일일 Quota 제어와 `ConcurrentHashMap.merge` 기반 롤백 안전(`O(1)`) 배치 플러시로 요청 경로의 동기 DB 병목을 제거했습니다.
 4. **2단계 반경 검색**: Bounding-Box 인덱스 범위 필터 후 Haversine 정밀 거리를 계산·정렬합니다.
 
 ## 빠른 실행

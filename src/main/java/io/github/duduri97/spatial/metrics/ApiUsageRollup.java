@@ -45,10 +45,12 @@ public class ApiUsageRollup {
     }
 
     public void add(long latencyMs, boolean isError) {
-        this.requestCount++;
-        if (isError) {
-            this.errorCount++;
-        }
+        addBatch(1L, isError ? 1L : 0L, latencyMs);
+    }
+
+    public void addBatch(long requests, long errors, long latencyMs) {
+        this.requestCount += requests;
+        this.errorCount += errors;
         this.totalLatencyMs += latencyMs;
     }
 

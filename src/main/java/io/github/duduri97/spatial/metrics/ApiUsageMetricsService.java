@@ -1,36 +1,108 @@
 package io.github.duduri97.spatial.metrics;
 
+import jakarta.annotation.PreDestroy;
+import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.LocalDate;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.locks.ReentrantLock;
 
+/**
+ * Lock-free atomic usage accumulator with periodic O(1) batch DB flush and rollback-safe delta restoration.
+ */
 @Service
 public class ApiUsageMetricsService {
 
+    private static final int MAX_PENDING_KEYS = 1_000;
+
+    private record RollupKey(String apiKey, String endpoint, LocalDate date) {}
+
+    private record DailyKey(String apiKey, LocalDate date) {}
+
+    private record Delta(long requests, long errors, long latencyMs) {
+        Delta plus(Delta other) {
+            return new Delta(requests + other.requests, errors + other.errors, latencyMs + other.latencyMs);
+        }
+    }
+
     private final ApiUsageRollupRepository repository;
+    private final TransactionTemplate txTemplate;
+    private final Map<RollupKey, Delta> pendingDeltas = new ConcurrentHashMap<>();
+    private final Map<DailyKey, AtomicLong> dailyKeyTotals = new ConcurrentHashMap<>();
+    private final ReentrantLock flushLock = new ReentrantLock();
 
-    public ApiUsageMetricsService(ApiUsageRollupRepository repository) {
+    public ApiUsageMetricsService(ApiUsageRollupRepository repository, TransactionTemplate txTemplate) {
         this.repository = repository;
+        this.txTemplate = txTemplate;
     }
 
-    @Transactional
-    public synchronized void record(String apiKey, String endpoint, long latencyMs, boolean isError) {
+    public void record(String apiKey, String rawEndpoint, long latencyMs, boolean isError) {
         LocalDate today = LocalDate.now();
-        ApiUsageRollup rollup = repository.findByApiKeyAndEndpointAndUsageDate(apiKey, endpoint, today)
-                .orElseGet(() -> new ApiUsageRollup(apiKey, endpoint, today));
-        rollup.add(latencyMs, isError);
-        repository.save(rollup);
+        dailyKeyTotals.keySet().removeIf(k -> !k.date().equals(today));
+        dailyKeyTotals.computeIfAbsent(new DailyKey(apiKey, today), this::loadInitialDailyCount)
+                .incrementAndGet();
+
+        String safeEndpoint = normalizeEndpoint(rawEndpoint);
+        RollupKey candidateKey = new RollupKey(apiKey, safeEndpoint, today);
+        RollupKey targetKey = (pendingDeltas.containsKey(candidateKey) || pendingDeltas.size() < MAX_PENDING_KEYS)
+                ? candidateKey
+                : new RollupKey(apiKey, "/openapi/other", today);
+
+        Delta incoming = new Delta(1L, isError ? 1L : 0L, Math.max(0L, latencyMs));
+        pendingDeltas.merge(targetKey, incoming, Delta::plus);
     }
 
-    @Transactional(readOnly = true)
     public long getTodayRequestCount(String apiKey) {
-        return repository.sumDailyRequests(apiKey, LocalDate.now());
+        LocalDate today = LocalDate.now();
+        return dailyKeyTotals.computeIfAbsent(new DailyKey(apiKey, today), this::loadInitialDailyCount).get();
     }
 
-    @Transactional(readOnly = true)
+    @Scheduled(fixedDelay = 2000)
+    @PreDestroy
+    public void flushPending() {
+        if (pendingDeltas.isEmpty()) {
+            return;
+        }
+        flushLock.lock();
+        Map<RollupKey, Delta> drained = new HashMap<>();
+        try {
+            for (RollupKey key : List.copyOf(pendingDeltas.keySet())) {
+                Delta d = pendingDeltas.remove(key);
+                if (d != null && d.requests() > 0) {
+                    drained.put(key, d);
+                }
+            }
+            if (drained.isEmpty()) {
+                return;
+            }
+            txTemplate.executeWithoutResult(status -> {
+                for (var entry : drained.entrySet()) {
+                    RollupKey key = entry.getKey();
+                    Delta d = entry.getValue();
+                    ApiUsageRollup rollup = repository.findByApiKeyAndEndpointAndUsageDate(
+                                    key.apiKey(), key.endpoint(), key.date())
+                            .orElseGet(() -> new ApiUsageRollup(key.apiKey(), key.endpoint(), key.date()));
+                    rollup.addBatch(d.requests(), d.errors(), d.latencyMs());
+                    repository.save(rollup);
+                }
+            });
+        } catch (RuntimeException ex) {
+            // Restore drained deltas back into memory so zero telemetry counts are lost on transient DB rollback
+            drained.forEach((k, d) -> pendingDeltas.merge(k, d, Delta::plus));
+            throw ex;
+        } finally {
+            flushLock.unlock();
+        }
+    }
+
     public MetricsSummary getSummary() {
+        flushPending();
         List<ApiUsageRollup> rollups = repository.findAll();
         long totalRequests = rollups.stream().mapToLong(ApiUsageRollup::getRequestCount).sum();
         long rollupRows = rollups.size();
@@ -38,6 +110,20 @@ public class ApiUsageMetricsService {
                 ? 0.0
                 : Math.round(((totalRequests - rollupRows) * 1000.0) / totalRequests) / 10.0;
         return new MetricsSummary(totalRequests, rollupRows, Math.max(0.0, rowReductionPercent), rollups);
+    }
+
+    private String normalizeEndpoint(String raw) {
+        if (raw == null || raw.isBlank()) {
+            return "/openapi/unknown";
+        }
+        if (raw.startsWith("/openapi/v1/published-layers/")) {
+            return "/openapi/v1/published-layers/{layer}/geojson";
+        }
+        return raw.length() <= 115 ? raw : raw.substring(0, 115);
+    }
+
+    private AtomicLong loadInitialDailyCount(DailyKey key) {
+        return new AtomicLong(repository.sumDailyRequests(key.apiKey(), key.date()));
     }
 
     public record MetricsSummary(

@@ -12,6 +12,7 @@ public final class PathOperationCatalog {
     public record OperationMeta(String operationName, String domainCategory) {}
 
     private static final List<Map.Entry<String, OperationMeta>> PREFIX_RULES = List.of(
+            Map.entry("/openapi/v1/published-layers/", new OperationMeta("발행 안전구역 레이어 조회", "QA_LAYER")),
             Map.entry("/openapi/v1/transform", new OperationMeta("좌표계 변환 (CRS Transform)", "SPATIAL_API")),
             Map.entry("/openapi/v1/features/nearby", new OperationMeta("반경 공간피처 검색", "SPATIAL_API")),
             Map.entry("/openapi/v1/features/geojson", new OperationMeta("레이어 GeoJSON 조회", "SPATIAL_API")),

@@ -2,6 +2,13 @@
 
 All notable changes to `spatial-openapi-sdk` will be documented in this file.
 
+## [1.7.0] - 2026-12-02
+
+### Added
+- **Mapbox Vector Tiles (`MVT v2.1 .pbf`) Encoder & WMS Bandwidth Benchmark** (`MvtVectorTileEncoder`, `MvtVectorTileController`): pure-Java Protobuf MVT encoder serving both `spatial_features` (`POINT`) and `subsurface_corridors` (`LINESTRING`) at `GET /tiles/v1/{z}/{x}/{y}.mvt`, plus `GET /api/v1/tiles/compare-bandwidth` quantifying live 512×512 PNG WMS vs `.mvt` payload reduction (`~85-95%`).
+- **Zero-Polling `SSE` (`Last-Event-ID` Replay)** (`RealtimeEventStreamService`, `RealtimeEventStreamController`): `GET /api/v1/stream/events` with bounded 256-entry ring buffer, exact missed-event replay on reconnect, and live broadcast trigger (`POST /api/v1/stream/publish`).
+- **Actuator & Micrometer Prometheus Observability** (`SpatialMetricsRegistrar`, `/actuator/prometheus`): exports live domain gauges (`spatial_wms_singleflight_coalesced`, `spatial_mvt_tiles_served`, `spatial_sse_active_subscribers`, `spatial_sse_events_replayed`).
+
 ## [1.6.0] - 2026-12-02
 
 ### Added

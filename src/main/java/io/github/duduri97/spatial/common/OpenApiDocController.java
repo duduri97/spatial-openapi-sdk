@@ -22,7 +22,7 @@ public class OpenApiDocController {
         doc.put("openapi", "3.0.3");
         doc.put("info", Map.of(
                 "title", "Spatial OpenAPI & OGC Features Gateway",
-                "version", "1.6.0",
+                "version", "1.7.0",
                 "description", "Enterprise Spatial OpenAPI Gateway with SHA-256 Constant-Time Key Auth, Token Bucket, OGC API - Features (Part 1 & 2 CRS), EPSG:5186 Subsurface Cross-Section & Parallel Trench Buffer API, Singleflight + Stale-if-Error OGC WMS Cache, and Chunked Streaming Export."
         ));
         doc.put("servers", List.of(Map.of("url", "/", "description", "Current Gateway Instance")));
@@ -135,6 +135,26 @@ public class OpenApiDocController {
         paths.put("/api/v1/monitor/dashboard", Map.of("get", operation(
                 "Telemetry & Security", "Query correlated user & OpenAPI security forensic dashboard", List.of(), List.of(), null)));
 
+        paths.put("/tiles/v1/{z}/{x}/{y}.mvt", Map.of("get", operation(
+                "Vector Tiles (MVT 2.1)", "Fetch Mapbox Vector Tile (.pbf) containing spatial features & subsurface corridors",
+                List.of(), List.of(), null)));
+
+        paths.put("/api/v1/tiles/compare-bandwidth", Map.of("get", operation(
+                "Vector Tiles (MVT 2.1)", "Benchmark live 512x512 WMS PNG bytes vs MVT .pbf vector tile bytes",
+                List.of(), List.of(
+                        queryParam("z", "integer", false, "14"),
+                        queryParam("x", "integer", false, "13970"),
+                        queryParam("y", "integer", false, "6344")
+                ), null)));
+
+        paths.put("/api/v1/stream/events", Map.of("get", operation(
+                "Realtime SSE", "Subscribe to zero-polling SSE stream with Last-Event-ID ring-buffer replay",
+                List.of(), List.of(queryParam("lastEventId", "integer", false, "0")), null)));
+
+        paths.put("/actuator/prometheus", Map.of("get", operation(
+                "Observability", "Scrape Micrometer Prometheus metrics (WMS Singleflight, MVT, SSE)",
+                List.of(), List.of(), null)));
+
         doc.put("paths", paths);
         return doc;
     }
@@ -147,8 +167,8 @@ public class OpenApiDocController {
                 <head>
                   <meta charset="UTF-8" />
                   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-                  <title>Spatial OpenAPI Gateway — Swagger UI (v1.6.0)</title>
-                  <link rel="stylesheet" href="https://unpkg.com/swagger-ui-dist@5.18.2/swagger-ui.css" crossorigin="anonymous" />
+                  <title>Spatial OpenAPI Gateway — Swagger UI (v1.7.0)</title>
+                  <link rel="stylesheet" href="https://unpkg.com/swagger-ui-dist@5.18.2/swagger-ui.css" crossorigin="anonymous" referrerpolicy="no-referrer" />
                   <style>
                     body { margin: 0; background: #f8fafc; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
                     .top-banner { background: #0f172a; color: #f8fafc; padding: 12px 20px; display: flex; justify-content: space-between; align-items: center; }
@@ -158,11 +178,11 @@ public class OpenApiDocController {
                 </head>
                 <body>
                   <div class="top-banner">
-                    <div><strong>Spatial OpenAPI &amp; OGC Features Gateway v1.6.0</strong> · Demo Key: <code>demo-spatial-key-2026</code></div>
+                    <div><strong>Spatial OpenAPI &amp; OGC Features Gateway v1.7.0</strong> · Demo Key: <code>demo-spatial-key-2026</code></div>
                     <a href="/v3/api-docs" target="_blank" rel="noreferrer">Raw OpenAPI 3.0 JSON (/v3/api-docs)</a>
                   </div>
                   <div id="swagger-ui"></div>
-                  <script src="https://unpkg.com/swagger-ui-dist@5.18.2/swagger-ui-bundle.js" crossorigin="anonymous"></script>
+                  <script src="https://unpkg.com/swagger-ui-dist@5.18.2/swagger-ui-bundle.js" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
                   <script>
                     window.addEventListener('load', function () {
                       if (window.SwaggerUIBundle) {

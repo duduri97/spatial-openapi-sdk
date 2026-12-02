@@ -44,8 +44,8 @@ class GatewaySecurityAndOgcIntegrationTest {
 
         JsonNode issued = objectMapper.readTree(applyRes);
         long id = issued.get("id").asLong();
-        String rawSecret = issued.get("keyValue").asText();
-        String prefix = issued.get("keyPrefix").asText();
+        String rawSecret = issued.get("keyValue").asString();
+        String prefix = issued.get("keyPrefix").asString();
 
         // 1. Verify JPA entity in DB never stores raw secret — only 64-char hex SHA-256 hash
         ApiKey entity = apiKeyRepository.findById(id).orElseThrow();

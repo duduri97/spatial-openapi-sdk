@@ -11,7 +11,7 @@ import java.util.Map;
 
 /**
  * Native OpenAPI 3.0.3 JSON specification (/v3/api-docs) and interactive Swagger UI (/swagger-ui.html),
- * compatible with Spring Boot 4.2 / Jackson 3 without reflective classpath conflicts.
+ * including complete POST requestBody JSON schemas and examples for interactive Try-it-out testing.
  */
 @RestController
 public class OpenApiDocController {
@@ -22,8 +22,8 @@ public class OpenApiDocController {
         doc.put("openapi", "3.0.3");
         doc.put("info", Map.of(
                 "title", "Spatial OpenAPI & OGC Features Gateway",
-                "version", "1.5.0",
-                "description", "Enterprise Spatial OpenAPI Gateway with SHA-256 Constant-Time Key Auth, Token Bucket, OGC API - Features (Part 1 & 2 CRS), EPSG:5186 Subsurface Cross-Section API, Stale-if-Error ETag-Cached OGC WMS, Chunked Streaming Export, and 3D RTC Transform."
+                "version", "1.6.0",
+                "description", "Enterprise Spatial OpenAPI Gateway with SHA-256 Constant-Time Key Auth, Token Bucket, OGC API - Features (Part 1 & 2 CRS), EPSG:5186 Subsurface Cross-Section & Parallel Trench Buffer API, Singleflight + Stale-if-Error OGC WMS Cache, and Chunked Streaming Export."
         ));
         doc.put("servers", List.of(Map.of("url", "/", "description", "Current Gateway Instance")));
         doc.put("components", Map.of(
@@ -47,7 +47,7 @@ public class OpenApiDocController {
                         queryParam("y", "number", true, "37.5665"),
                         queryParam("from", "string", false, "EPSG:4326"),
                         queryParam("to", "string", false, "EPSG:5179")
-                ))));
+                ), null)));
 
         paths.put("/openapi/v1/transform/local-origin", Map.of("get", operation(
                 "Spatial OpenAPI", "Convert WGS84 to 3D Relative-to-Center (lx, ly, lz) meter offsets & float32 jitter metrics", secured,
@@ -58,11 +58,11 @@ public class OpenApiDocController {
                         queryParam("anchorLon", "number", false, "126.9780"),
                         queryParam("anchorLat", "number", false, "37.5665"),
                         queryParam("crs", "string", false, "EPSG:5179")
-                ))));
+                ), null)));
 
         paths.put("/openapi/v1/features/geojson", Map.of("get", operation(
                 "Spatial OpenAPI", "Query spatial features as GeoJSON within bounding box", secured,
-                List.of(queryParam("layer", "string", false, "LANDMARK")))));
+                List.of(queryParam("layer", "string", false, "LANDMARK")), null)));
 
         paths.put("/openapi/v1/features/nearby", Map.of("get", operation(
                 "Spatial OpenAPI", "Two-stage BBox + Haversine radius search", secured,
@@ -70,10 +70,10 @@ public class OpenApiDocController {
                         queryParam("lon", "number", true, "126.9780"),
                         queryParam("lat", "number", true, "37.5665"),
                         queryParam("radiusMeters", "number", false, "2500")
-                ))));
+                ), null)));
 
         paths.put("/openapi/ogc/collections", Map.of("get", operation(
-                "OGC API - Features", "List OGC feature collections & supported CRS URIs", secured, List.of())));
+                "OGC API - Features", "List OGC feature collections & supported CRS URIs", secured, List.of(), null)));
 
         paths.put("/openapi/ogc/collections/{collectionId}/items", Map.of("get", operation(
                 "OGC API - Features", "Fetch OGC collection items with Part 2 CRS transformation and Content-Crs header", secured,
@@ -83,7 +83,7 @@ public class OpenApiDocController {
                         queryParam("bbox", "string", false, "126.90,37.49,127.05,37.60"),
                         queryParam("limit", "integer", false, "50"),
                         queryParam("offset", "integer", false, "0")
-                ))));
+                ), null)));
 
         paths.put("/openapi/v1/features/export", Map.of("get", operation(
                 "Spatial OpenAPI", "Bounded-heap chunked streaming export (NDJSON / UTF-8 BOM CSV) with CWE-113 & CWE-190 guards", secured,
@@ -91,39 +91,49 @@ public class OpenApiDocController {
                         queryParam("format", "string", false, "ndjson"),
                         queryParam("layer", "string", false, "ALL"),
                         queryParam("filename", "string", false, "spatial-export")
-                ))));
+                ), null)));
 
         paths.put("/openapi/v1/subsurface/corridors", Map.of("get", operation(
-                "Subsurface 3D GIS", "List synthetic underground utility corridors (water, HV power, telecom, district heating)", secured, List.of())));
+                "Subsurface 3D GIS", "List synthetic underground utility corridors (water, HV power, telecom, district heating)", secured, List.of(), null)));
 
         paths.put("/openapi/v1/subsurface/cross-section", Map.of("post", operation(
-                "Subsurface 3D GIS", "Compute EPSG:5186 planar cross-section profile, chainage/depth hits, and excavation clearance alerts", secured, List.of())));
+                "Subsurface 3D GIS", "Compute EPSG:5186 planar cross-section profile, parallel trench corridor proximity, and clearance alerts", secured, List.of(),
+                jsonBodyExample(Map.of(
+                        "startLon", 126.9735,
+                        "startLat", 37.5695,
+                        "endLon", 126.9825,
+                        "endLat", 37.5635,
+                        "excavationDepthMeters", 1.85,
+                        "trenchHalfWidthMeters", 1.20
+                )))));
 
         paths.put("/api/v1/layers/{layer}/invalidate", Map.of("post", operation(
-                "OGC WMS", "Event-driven WMS tile cache invalidation webhook triggered by spatial-data-qa", List.of(),
-                List.of(pathParam("layer", "equipment-safety-zones")))));
+                "OGC WMS", "Scoped layer epoch invalidation webhook triggered by spatial-data-qa", List.of(),
+                List.of(pathParam("layer", "equipment-safety-zones")),
+                jsonBodyExample(Map.of("layer", "equipment-safety-zones", "revision", 2)))));
 
         paths.put("/api/v1/wms/cache-stats", Map.of("get", operation(
-                "OGC WMS", "Inspect bounded LRU WMS tile cache hit ratio, 304 count, and revision epoch", List.of(), List.of())));
+                "OGC WMS", "Inspect Singleflight coalesced hits, LRU hit ratio, 304 count, and stale-if-error fallbacks", List.of(), List.of(), null)));
 
         paths.put("/geoserver/spatial/wms", Map.of("get", operation(
-                "OGC WMS", "Built-in OGC WMS 1.1.1 / 1.3.0 GetCapabilities, GetMap (PNG), and GetFeatureInfo", List.of(),
+                "OGC WMS", "Built-in OGC WMS 1.1.1 / 1.3.0 GetCapabilities, GetMap (Singleflight PNG), and GetFeatureInfo", List.of(),
                 List.of(
                         queryParam("SERVICE", "string", true, "WMS"),
                         queryParam("REQUEST", "string", true, "GetCapabilities")
-                ))));
+                ), null)));
 
         paths.put("/api/v1/keys/apply", Map.of("post", operation(
-                "API Key Admin", "Issue a new SHA-256 hashed API key (plaintext returned once)", List.of(), List.of())));
+                "API Key Admin", "Issue a new SHA-256 hashed API key (plaintext returned once)", List.of(), List.of(),
+                jsonBodyExample(Map.of("applicationName", "TwinViewer", "ownerName", "gis-dev", "dailyQuota", 5000)))));
 
         paths.put("/api/v1/keys", Map.of("get", operation(
-                "API Key Admin", "List masked API key summaries (zero plaintext or hash exposure)", List.of(), List.of())));
+                "API Key Admin", "List masked API key summaries (zero plaintext or hash exposure)", List.of(), List.of(), null)));
 
         paths.put("/api/v1/metrics/summary", Map.of("get", operation(
-                "Telemetry & Security", "Query lock-free daily rollup usage metrics", List.of(), List.of())));
+                "Telemetry & Security", "Query lock-free daily rollup usage metrics", List.of(), List.of(), null)));
 
         paths.put("/api/v1/monitor/dashboard", Map.of("get", operation(
-                "Telemetry & Security", "Query correlated user & OpenAPI security forensic dashboard", List.of(), List.of())));
+                "Telemetry & Security", "Query correlated user & OpenAPI security forensic dashboard", List.of(), List.of(), null)));
 
         doc.put("paths", paths);
         return doc;
@@ -137,8 +147,8 @@ public class OpenApiDocController {
                 <head>
                   <meta charset="UTF-8" />
                   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-                  <title>Spatial OpenAPI Gateway — Swagger UI (v1.5.0)</title>
-                  <link rel="stylesheet" href="https://unpkg.com/swagger-ui-dist@5.18.2/swagger-ui.css" />
+                  <title>Spatial OpenAPI Gateway — Swagger UI (v1.6.0)</title>
+                  <link rel="stylesheet" href="https://unpkg.com/swagger-ui-dist@5.18.2/swagger-ui.css" crossorigin="anonymous" />
                   <style>
                     body { margin: 0; background: #f8fafc; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
                     .top-banner { background: #0f172a; color: #f8fafc; padding: 12px 20px; display: flex; justify-content: space-between; align-items: center; }
@@ -148,11 +158,11 @@ public class OpenApiDocController {
                 </head>
                 <body>
                   <div class="top-banner">
-                    <div><strong>Spatial OpenAPI &amp; OGC Features Gateway v1.5.0</strong> · Demo Key: <code>demo-spatial-key-2026</code></div>
+                    <div><strong>Spatial OpenAPI &amp; OGC Features Gateway v1.6.0</strong> · Demo Key: <code>demo-spatial-key-2026</code></div>
                     <a href="/v3/api-docs" target="_blank" rel="noreferrer">Raw OpenAPI 3.0 JSON (/v3/api-docs)</a>
                   </div>
                   <div id="swagger-ui"></div>
-                  <script src="https://unpkg.com/swagger-ui-dist@5.18.2/swagger-ui-bundle.js"></script>
+                  <script src="https://unpkg.com/swagger-ui-dist@5.18.2/swagger-ui-bundle.js" crossorigin="anonymous"></script>
                   <script>
                     window.addEventListener('load', function () {
                       if (window.SwaggerUIBundle) {
@@ -180,7 +190,8 @@ public class OpenApiDocController {
             String tag,
             String summary,
             List<Map<String, List<String>>> security,
-            List<Map<String, Object>> parameters) {
+            List<Map<String, Object>> parameters,
+            Map<String, Object> requestBody) {
         Map<String, Object> op = new LinkedHashMap<>();
         op.put("tags", List.of(tag));
         op.put("summary", summary);
@@ -190,12 +201,27 @@ public class OpenApiDocController {
         if (!parameters.isEmpty()) {
             op.put("parameters", parameters);
         }
+        if (requestBody != null) {
+            op.put("requestBody", requestBody);
+        }
         op.put("responses", Map.of(
                 "200", Map.of("description", "Successful response"),
                 "401", Map.of("description", "Missing or invalid API key"),
                 "429", Map.of("description", "Token bucket or daily quota exceeded")
         ));
         return op;
+    }
+
+    private Map<String, Object> jsonBodyExample(Map<String, Object> example) {
+        return Map.of(
+                "required", true,
+                "content", Map.of(
+                        MediaType.APPLICATION_JSON_VALUE, Map.of(
+                                "schema", Map.of("type", "object"),
+                                "example", example
+                        )
+                )
+        );
     }
 
     private Map<String, Object> queryParam(String name, String type, boolean required, String example) {

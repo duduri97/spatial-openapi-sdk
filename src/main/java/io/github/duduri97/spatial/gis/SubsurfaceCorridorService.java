@@ -4,16 +4,20 @@ import org.springframework.stereotype.Service;
 
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 
 /**
- * Computes subsurface utility cross-sections (2D chainage/depth profile & excavation clearance risk)
- * in Korea Central Belt 2010 (EPSG:5186) planar meters from WGS84 section endpoints.
+ * Computes subsurface utility cross-sections (2D chainage/depth profile, excavation clearance risk,
+ * AND parallel/near-miss trench corridor buffer proximity eliminating the denom == 0 parallel blind spot)
+ * in Korea Central Belt 2010 (EPSG:5186) planar meters.
  */
 @Service
 public class SubsurfaceCorridorService {
 
     private static final double SAFETY_CLEARANCE_THRESHOLD_METERS = 0.80;
+    private static final double DEFAULT_TRENCH_HALF_WIDTH_METERS = 1.20;
 
     private final CoordinateTransformService transformService;
     private final List<UtilityCorridor> corridors;
@@ -40,8 +44,14 @@ public class SubsurfaceCorridorService {
             double startLat,
             double endLon,
             double endLat,
-            Double excavationDepthMeters
-    ) {}
+            Double excavationDepthMeters,
+            Double trenchHalfWidthMeters
+    ) {
+        public CrossSectionRequest(
+                double startLon, double startLat, double endLon, double endLat, Double excavationDepthMeters) {
+            this(startLon, startLat, endLon, endLat, excavationDepthMeters, null);
+        }
+    }
 
     public record IntersectedPipeHit(
             String corridorId,
@@ -59,18 +69,33 @@ public class SubsurfaceCorridorService {
             String riskLevel
     ) {}
 
+    public record CorridorProximityHazard(
+            String corridorId,
+            String utilityType,
+            String label,
+            int diameterMm,
+            String colorHex,
+            double minLateralWallClearanceMeters,
+            double overlapStartChainageMeters,
+            double overlapEndChainageMeters,
+            double representativeCrownDepthMeters,
+            String riskLevel
+    ) {}
+
     public record CrossSectionReport(
             String calculationCrs,
             double sectionLengthMeters,
             double naiveWebMercatorLengthMeters,
             double lengthDistortionPercentPrevented,
             double excavationDepthMeters,
+            double trenchHalfWidthMeters,
             double safetyClearanceThresholdMeters,
             int totalIntersections,
             int warningOrCriticalCount,
             Double minClearanceFromExcavationMeters,
             Double minPipeToPipeClearanceMeters,
-            List<IntersectedPipeHit> hits
+            List<IntersectedPipeHit> hits,
+            List<CorridorProximityHazard> parallelCorridorHazards
     ) {}
 
     public List<UtilityCorridor> listCorridors() {
@@ -88,11 +113,16 @@ public class SubsurfaceCorridorService {
                 && (!Double.isFinite(req.excavationDepthMeters()) || req.excavationDepthMeters() <= 0.0)) {
             throw new IllegalArgumentException("excavationDepthMeters must be a positive finite number");
         }
+        if (req.trenchHalfWidthMeters() != null
+                && (!Double.isFinite(req.trenchHalfWidthMeters()) || req.trenchHalfWidthMeters() <= 0.0)) {
+            throw new IllegalArgumentException("trenchHalfWidthMeters must be a positive finite number");
+        }
+
         double excavationDepth = clamp(
-                req.excavationDepthMeters() == null ? 1.80 : req.excavationDepthMeters(),
-                0.30,
-                12.00
-        );
+                req.excavationDepthMeters() == null ? 1.80 : req.excavationDepthMeters(), 0.30, 12.00);
+        double trenchHalfWidth = clamp(
+                req.trenchHalfWidthMeters() == null ? DEFAULT_TRENCH_HALF_WIDTH_METERS : req.trenchHalfWidthMeters(),
+                0.20, 10.00);
 
         var start5186 = transformService.transform(req.startLon(), req.startLat(), "EPSG:4326", "EPSG:5186");
         var end5186 = transformService.transform(req.endLon(), req.endLat(), "EPSG:4326", "EPSG:5186");
@@ -107,6 +137,8 @@ public class SubsurfaceCorridorService {
         double distortionPct = ((naive3857Length - sectionLength) / sectionLength) * 100.0;
 
         List<IntersectedPipeHit> hits = new ArrayList<>();
+        Set<String> crossedCorridorIds = new HashSet<>();
+
         for (UtilityCorridor corridor : corridors) {
             List<CorridorWaypoint> pts = corridor.waypoints();
             for (int i = 0; i < pts.size() - 1; i++) {
@@ -126,8 +158,6 @@ public class SubsurfaceCorridorService {
                 double u = tu[1];
                 double hitX = start5186.x() + t * (end5186.x() - start5186.x());
                 double hitY = start5186.y() + t * (end5186.y() - start5186.y());
-
-                // Deduplicate shared vertex hits on multi-segment polylines
                 double chainage = round2(t * sectionLength);
                 boolean duplicate = hits.stream().anyMatch(existing ->
                         existing.corridorId().equals(corridor.id())
@@ -136,6 +166,7 @@ public class SubsurfaceCorridorService {
                     continue;
                 }
 
+                crossedCorridorIds.add(corridor.id());
                 var hitWgs84 = transformService.transform(hitX, hitY, "EPSG:5186", "EPSG:4326");
                 double centerDepth = p1.depthMeters() + u * (p2.depthMeters() - p1.depthMeters());
                 double radiusMeters = (corridor.diameterMm() / 1000.0) / 2.0;
@@ -170,11 +201,74 @@ public class SubsurfaceCorridorService {
             }
         }
 
-        hits.sort(Comparator.comparingDouble(IntersectedPipeHit::chainageMeters));
+        // Evaluate parallel / collinear / near-miss corridor proximity within trench buffer envelope
+        List<CorridorProximityHazard> parallelHazards = new ArrayList<>();
+        for (UtilityCorridor corridor : corridors) {
+            if (crossedCorridorIds.contains(corridor.id())) {
+                continue;
+            }
+            double pipeRadiusM = corridor.diameterMm() / 2000.0;
+            double envelopeRadius = trenchHalfWidth + pipeRadiusM + SAFETY_CLEARANCE_THRESHOLD_METERS;
+            double bestCenterDist = Double.MAX_VALUE;
+            double spanStartT = 1.0;
+            double spanEndT = 0.0;
+            double repDepth = corridor.waypoints().get(0).depthMeters();
 
-        int riskCount = (int) hits.stream()
-                .filter(h -> !"SAFE".equals(h.riskLevel()))
-                .count();
+            List<CorridorWaypoint> pts = corridor.waypoints();
+            for (int i = 0; i < pts.size() - 1; i++) {
+                CorridorWaypoint p1 = pts.get(i);
+                CorridorWaypoint p2 = pts.get(i + 1);
+                var c1 = transformService.transform(p1.lon(), p1.lat(), "EPSG:4326", "EPSG:5186");
+                var c2 = transformService.transform(p2.lon(), p2.lat(), "EPSG:4326", "EPSG:5186");
+
+                double minSegDist = segmentToSegmentDistance(
+                        start5186.x(), start5186.y(), end5186.x(), end5186.y(),
+                        c1.x(), c1.y(), c2.x(), c2.y()
+                );
+                if (minSegDist <= envelopeRadius) {
+                    if (minSegDist < bestCenterDist) {
+                        bestCenterDist = minSegDist;
+                        repDepth = (p1.depthMeters() + p2.depthMeters()) / 2.0;
+                    }
+                    double t1 = projectFractionOnSegment(start5186.x(), start5186.y(), end5186.x(), end5186.y(), c1.x(), c1.y());
+                    double t2 = projectFractionOnSegment(start5186.x(), start5186.y(), end5186.x(), end5186.y(), c2.x(), c2.y());
+                    spanStartT = Math.min(spanStartT, Math.min(t1, t2));
+                    spanEndT = Math.max(spanEndT, Math.max(t1, t2));
+                }
+            }
+
+            if (bestCenterDist <= envelopeRadius) {
+                double lateralWallClearance = round2(bestCenterDist - trenchHalfWidth - pipeRadiusM);
+                double crownDepth = round2(repDepth - pipeRadiusM);
+                boolean verticallyExposed = crownDepth - excavationDepth < SAFETY_CLEARANCE_THRESHOLD_METERS;
+                String riskLevel;
+                if (lateralWallClearance <= 0.0 && verticallyExposed) {
+                    riskLevel = "CRITICAL_PARALLEL_INTRUSION";
+                } else if (lateralWallClearance < SAFETY_CLEARANCE_THRESHOLD_METERS) {
+                    riskLevel = "WARNING_PARALLEL_PROXIMITY";
+                } else {
+                    riskLevel = "SAFE";
+                }
+                parallelHazards.add(new CorridorProximityHazard(
+                        corridor.id(),
+                        corridor.utilityType(),
+                        corridor.label(),
+                        corridor.diameterMm(),
+                        corridor.colorHex(),
+                        lateralWallClearance,
+                        round2(Math.min(spanStartT, spanEndT) * sectionLength),
+                        round2(Math.max(spanStartT, spanEndT) * sectionLength),
+                        crownDepth,
+                        riskLevel
+                ));
+            }
+        }
+
+        hits.sort(Comparator.comparingDouble(IntersectedPipeHit::chainageMeters));
+        parallelHazards.sort(Comparator.comparingDouble(CorridorProximityHazard::minLateralWallClearanceMeters));
+
+        int hitRisks = (int) hits.stream().filter(h -> !"SAFE".equals(h.riskLevel())).count();
+        int parallelRisks = (int) parallelHazards.stream().filter(h -> !"SAFE".equals(h.riskLevel())).count();
         Double minExcavationClearance = hits.stream()
                 .map(IntersectedPipeHit::clearanceFromExcavationMeters)
                 .min(Double::compare)
@@ -188,12 +282,14 @@ public class SubsurfaceCorridorService {
                 round2(naive3857Length),
                 round2(distortionPct),
                 round2(excavationDepth),
+                round2(trenchHalfWidth),
                 SAFETY_CLEARANCE_THRESHOLD_METERS,
                 hits.size(),
-                riskCount,
+                hitRisks + parallelRisks,
                 minExcavationClearance,
                 minPipeSeparation,
-                hits
+                hits,
+                parallelHazards
         );
     }
 
@@ -218,9 +314,6 @@ public class SubsurfaceCorridorService {
         return round2(minSep);
     }
 
-    /**
-     * Exact 2D segment intersection in planar meters. Returns [t, u] in [0, 1] or null if non-intersecting/parallel.
-     */
     static double[] intersectSegments(
             double ax, double ay, double bx, double by,
             double cx, double cy, double dx, double dy) {
@@ -241,6 +334,36 @@ public class SubsurfaceCorridorService {
             return new double[]{clamp(t, 0.0, 1.0), clamp(u, 0.0, 1.0)};
         }
         return null;
+    }
+
+    static double segmentToSegmentDistance(
+            double ax, double ay, double bx, double by,
+            double cx, double cy, double dx, double dy) {
+        if (intersectSegments(ax, ay, bx, by, cx, cy, dx, dy) != null) {
+            return 0.0;
+        }
+        double d1 = pointToSegmentDistance(ax, ay, cx, cy, dx, dy);
+        double d2 = pointToSegmentDistance(bx, by, cx, cy, dx, dy);
+        double d3 = pointToSegmentDistance(cx, cy, ax, ay, bx, by);
+        double d4 = pointToSegmentDistance(dx, dy, ax, ay, bx, by);
+        return Math.min(Math.min(d1, d2), Math.min(d3, d4));
+    }
+
+    private static double pointToSegmentDistance(double px, double py, double sx, double sy, double ex, double ey) {
+        double t = projectFractionOnSegment(sx, sy, ex, ey, px, py);
+        double projX = sx + t * (ex - sx);
+        double projY = sy + t * (ey - sy);
+        return Math.hypot(px - projX, py - projY);
+    }
+
+    private static double projectFractionOnSegment(double sx, double sy, double ex, double ey, double px, double py) {
+        double vx = ex - sx;
+        double vy = ey - sy;
+        double lenSq = vx * vx + vy * vy;
+        if (lenSq < 1e-9) {
+            return 0.0;
+        }
+        return clamp(((px - sx) * vx + (py - sy) * vy) / lenSq, 0.0, 1.0);
     }
 
     private static void validateSeoulCorridorLonLat(double lon, double lat, String field) {

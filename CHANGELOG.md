@@ -2,6 +2,13 @@
 
 All notable changes to `spatial-openapi-sdk` will be documented in this file.
 
+## [1.6.0] - 2026-12-02
+
+### Added
+- **WMS `Singleflight` Cache-Stampede Coalescer & Layer-Scoped Epoch Invalidation** (`WmsTileCacheService`, `WmsImageController`, `LayerCacheWebhookController`): coalesces concurrent misses on the same tile onto a single DB/Java2D render (`X-Tile-Cache: COALESCED_HIT`) and scopes invalidations to the affected layer (`0%` eviction on unrelated layers).
+- **Parallel Trench Corridor Buffer Intrusion Analysis** (`SubsurfaceCorridorService`): computes `EPSG:5186` segment-to-segment lateral clearance and longitudinal overlap spans (`trenchHalfWidthMeters`), eliminating the `denom == 0` parallel-pipe blind spot.
+- **OpenAPI 3.0 POST RequestBody Schemas & Zero Compiler Warnings**: added JSON request body examples across `POST` endpoints in `/v3/api-docs` and migrated deprecated Jackson 2 calls to Jackson 3 `isString()` / `asString()`.
+
 ## [1.5.0] - 2026-12-01
 
 ### Added

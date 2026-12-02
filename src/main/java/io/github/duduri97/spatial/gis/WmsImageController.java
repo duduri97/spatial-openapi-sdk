@@ -92,56 +92,39 @@ public class WmsImageController {
 
         double[] bbox = parseBboxToWgs84(bboxStr, normalizedCrs);
         String layerFilter = extractLayerFilter(layers);
-        long epoch = tileCacheService.currentEpoch();
+        long epoch = tileCacheService.currentEpochForLayer(layerFilter);
         String cacheKey = tileCacheService.buildCacheKey(epoch, width, height, normalizedCrs, bbox, layerFilter, transparent);
         String etag = tileCacheService.computeEtag(epoch, cacheKey);
 
         WmsTileCacheService.CachedTile cached = tileCacheService.getIfFresh(cacheKey);
-        if (cached != null) {
-            if (ifNoneMatch != null && ifNoneMatch.equals(cached.etag())) {
-                tileCacheService.recordNotModified();
-                return ResponseEntity.status(HttpStatus.NOT_MODIFIED)
-                        .header(HttpHeaders.ETAG, cached.etag())
-                        .header("X-Tile-Cache", "HIT")
-                        .build();
-            }
-            tileCacheService.recordHit();
-            return ResponseEntity.ok()
+        if (cached != null && ifNoneMatch != null && ifNoneMatch.equals(cached.etag())) {
+            tileCacheService.recordNotModified();
+            return ResponseEntity.status(HttpStatus.NOT_MODIFIED)
                     .header(HttpHeaders.ETAG, cached.etag())
-                    .header(HttpHeaders.CACHE_CONTROL, "public, max-age=60, stale-if-error=300")
                     .header("X-Tile-Cache", "HIT")
-                    .contentType(MediaType.IMAGE_PNG)
-                    .body(cached.pngBytes());
+                    .build();
         }
 
         double minLon = bbox[0], minLat = bbox[1], maxLon = bbox[2], maxLat = bbox[3];
         double spanLon = Math.max(1e-6, maxLon - minLon);
         double spanLat = Math.max(1e-6, maxLat - minLat);
 
-        byte[] pngBytes;
-        try {
-            pngBytes = renderTilePng(width, height, transparent, layerFilter, minLon, minLat, maxLon, maxLat, spanLon, spanLat);
-        } catch (RuntimeException | IOException ex) {
-            WmsTileCacheService.CachedTile stale = tileCacheService.getStaleIfError(cacheKey);
-            if (stale != null) {
-                return ResponseEntity.ok()
-                        .header(HttpHeaders.ETAG, stale.etag())
-                        .header(HttpHeaders.CACHE_CONTROL, "public, max-age=60, stale-if-error=300")
-                        .header("Warning", "111 - \"Revalidation Failed: serving stale-if-error tile\"")
-                        .header("X-Tile-Cache", "STALE_IF_ERROR")
-                        .contentType(MediaType.IMAGE_PNG)
-                        .body(stale.pngBytes());
-            }
-            throw ex;
-        }
-        tileCacheService.putTile(epoch, cacheKey, etag, pngBytes);
+        WmsTileCacheService.TileResolution resolution = tileCacheService.getOrRenderSingleflight(
+                epoch,
+                layerFilter,
+                cacheKey,
+                etag,
+                () -> renderTilePng(width, height, transparent, layerFilter, minLon, minLat, maxLon, maxLat, spanLon, spanLat)
+        );
 
-        return ResponseEntity.ok()
-                .header(HttpHeaders.ETAG, etag)
+        ResponseEntity.BodyBuilder builder = ResponseEntity.ok()
+                .header(HttpHeaders.ETAG, resolution.tile().etag())
                 .header(HttpHeaders.CACHE_CONTROL, "public, max-age=60, stale-if-error=300")
-                .header("X-Tile-Cache", "MISS")
-                .contentType(MediaType.IMAGE_PNG)
-                .body(pngBytes);
+                .header("X-Tile-Cache", resolution.cacheHeader());
+        if ("STALE_IF_ERROR".equals(resolution.cacheHeader())) {
+            builder.header("Warning", "111 - \"Revalidation Failed: serving stale-if-error tile\"");
+        }
+        return builder.contentType(MediaType.IMAGE_PNG).body(resolution.tile().pngBytes());
     }
 
     private byte[] renderTilePng(

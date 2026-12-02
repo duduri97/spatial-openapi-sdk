@@ -43,7 +43,7 @@ class ApiKeyAndOpenApiIntegrationTest {
 
         JsonNode created = objectMapper.readTree(applyRes);
         long keyId = created.get("id").asLong();
-        String keyValue = created.get("keyValue").asText();
+        String keyValue = created.get("keyValue").asString();
 
         // 3. Pending key -> 403
         mockMvc.perform(get("/openapi/v1/layers").header("X-API-Key", keyValue))

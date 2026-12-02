@@ -52,7 +52,7 @@ class PublishedLayerService {
         } catch (HttpClientErrorException.NotFound ex) {
             throw new NoSuchElementException("No active version for this layer.");
         }
-        if (snapshot == null || !snapshot.path("versionId").isTextual()
+        if (snapshot == null || !snapshot.path("versionId").isString()
                 || snapshot.path("versionId").asString().isBlank()
                 || !snapshot.path("revision").isIntegralNumber()
                 || !"FeatureCollection".equals(snapshot.path("geojson").path("type").asString())

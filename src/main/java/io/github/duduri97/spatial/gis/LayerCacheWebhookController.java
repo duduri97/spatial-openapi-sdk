@@ -46,10 +46,11 @@ public class LayerCacheWebhookController {
         if (layer == null || layer.length() > 64 || !SAFE_LAYER.matcher(layer).matches()) {
             throw new IllegalArgumentException("Invalid layer identifier");
         }
-        long newEpoch = tileCacheService.invalidateAll();
+        long newEpoch = tileCacheService.invalidateLayer(layer);
         return Map.of(
                 "layer", layer,
                 "invalidated", true,
+                "scopedInvalidation", true,
                 "revisionEpoch", newEpoch,
                 "reportedRevision", body == null || body.revision() == null ? 0L : Math.max(0L, body.revision())
         );

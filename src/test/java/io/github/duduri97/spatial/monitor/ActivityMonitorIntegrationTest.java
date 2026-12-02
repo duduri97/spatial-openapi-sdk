@@ -86,6 +86,6 @@ class ActivityMonitorIntegrationTest {
 
         JsonNode dash = objectMapper.readTree(dashJson);
         assertThat(dash.get("securityBlockCount").asLong()).isGreaterThanOrEqualTo(1L);
-        assertThat(dash.get("recentEvents").get(0).get("operationName").asText()).contains("좌표계 변환");
+        assertThat(dash.get("recentEvents").get(0).get("operationName").asString()).contains("좌표계 변환");
     }
 }

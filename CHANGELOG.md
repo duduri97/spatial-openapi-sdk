@@ -2,6 +2,14 @@
 
 All notable changes to `spatial-openapi-sdk` will be documented in this file.
 
+## [2.0.0] - 2026-12-03
+
+### Added
+- **Unified Authentication Engine (`ID/PW` · `SSO` · `Email OTP`) & PII Cryptography** (`AuthCryptoService`, `AuthAccount`, `OtpChallenge`, `SsoReplayNonce`, `UnifiedAuthService`, `UnifiedAuthController`):
+  - Single canonical `auth_accounts` ledger binding `loginId`, `ssoSubject`, and `emailBlindIndex` with strict cryptographic separation: **AES-256-GCM (AEAD, random 96-bit IV, `v1:k1:...`)** for reversible PII, dedicated-key **HMAC-SHA256 Blind Index** for `O(1)` unique encrypted email lookup, and **PBKDF2WithHmacSHA256 (120k iter, 72B ceiling, dummy-hash timing equalization)** for passwords.
+  - ID/PW 5-failure lockout + anti-enumeration LRU shadow failure counter + forced password rotation; SSO HMAC assertion exchange + single-use `auth_sso_nonces` PK replay rejection (`409`); scoped HMAC 6-digit Email OTP with 60s cooldown, 5/hr quota, 5-min TTL, and atomic single-use consumption.
+  - Live PII ciphertext IV rotation & crypto-audit inspector (`/api/auth/crypto-inspector`) + SSE security event broadcast.
+
 ## [1.8.0] - 2026-12-03
 
 ### Added

@@ -22,7 +22,7 @@ public class OpenApiDocController {
         doc.put("openapi", "3.0.3");
         doc.put("info", Map.of(
                 "title", "Spatial OpenAPI & OGC Features Gateway",
-                "version", "1.7.0",
+                "version", "1.8.0",
                 "description", "Enterprise Spatial OpenAPI Gateway with SHA-256 Constant-Time Key Auth, Token Bucket, OGC API - Features (Part 1 & 2 CRS), EPSG:5186 Subsurface Cross-Section & Parallel Trench Buffer API, Singleflight + Stale-if-Error OGC WMS Cache, and Chunked Streaming Export."
         ));
         doc.put("servers", List.of(Map.of("url", "/", "description", "Current Gateway Instance")));
@@ -153,6 +153,17 @@ public class OpenApiDocController {
 
         paths.put("/actuator/prometheus", Map.of("get", operation(
                 "Observability", "Scrape Micrometer Prometheus metrics (WMS Singleflight, MVT, SSE)",
+                List.of(), List.of(), null)));
+
+        paths.put("/api/v1/reconcile/run", Map.of("post", operation(
+                "Reconciliation Scheduler", "Execute two-stage master-data reconciliation (Dry-Run default + Circuit Breakers)",
+                List.of(), List.of(
+                        queryParam("dryRun", "boolean", false, "true"),
+                        queryParam("scenario", "string", false, "NORMAL")
+                ), null)));
+
+        paths.put("/api/v1/reconcile/runs", Map.of("get", operation(
+                "Reconciliation Scheduler", "List bounded reconciliation audit execution runs and masked diffs",
                 List.of(), List.of(), null)));
 
         doc.put("paths", paths);

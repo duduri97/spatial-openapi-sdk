@@ -2,6 +2,14 @@
 
 All notable changes to `spatial-openapi-sdk` will be documented in this file.
 
+## [1.8.0] - 2026-12-03
+
+### Added
+- **Self-Healing Master-Data Reconciliation Scheduler & Blast-Radius Circuit Breakers** (`FacilityReconciliationPlanner`, `FacilityReconciliationService`, `FacilityReconciliationScheduler`, `FacilityReconciliationController`):
+  - Zero-I/O pure-function diff planner emitting `REGISTER`, `UPDATE`, `STOP`, `RESTORE`, and watermark-only `TOUCH` transitions with PII-masked (`***`) truncated audit diffs.
+  - Two-stage snapshot orchestrator (`STAGE_1_ZONE_CATALOG` → `STAGE_2_EQUIPMENT_CATALOG`, short-circuiting Stage 2 on Stage 1 halt), default `dryRun=true` audit mode, and opt-in `@Scheduled` cron (`@ConditionalOnProperty`).
+  - Automatic blast-radius circuit breakers (`EMPTY_SOURCE_HALT` and `MASS_DEACTIVATION_HALT` when `STOP >= 5` and `> 20%`) with live SSE status broadcast (`RECONCILE_COMPLETED` / `RECONCILE_HALTED`).
+
 ## [1.7.0] - 2026-12-02
 
 ### Added

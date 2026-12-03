@@ -36,6 +36,13 @@ public class AuthCryptoService {
     private static final int PBKDF2_KEY_BITS = 256;
     private static final String KEY_VERSION = "v1:k1";
 
+    // Process-scoped ephemeral keys used only when explicit env secrets are omitted
+    // (keeps multiple Spring test contexts in the same JVM consistent without any hardcoded secret)
+    private static final SecureRandom PROCESS_RANDOM = new SecureRandom();
+    private static final byte[] EPHEMERAL_PII_KEY = randomKeyBytes();
+    private static final byte[] EPHEMERAL_BLIND_KEY = randomKeyBytes();
+    private static final byte[] EPHEMERAL_SIGN_KEY = randomKeyBytes();
+
     private final SecureRandom secureRandom = new SecureRandom();
     private final byte[] piiAesKey;
     private final byte[] blindIndexKey;
@@ -48,9 +55,9 @@ public class AuthCryptoService {
             @Value("${spatial.auth.pii-key:}") String piiKeySeed,
             @Value("${spatial.auth.blind-key:}") String blindKeySeed,
             @Value("${spatial.auth.signing-key:}") String signingKeySeed) {
-        this.piiAesKey = derive32ByteKey(piiKeySeed, "pii-aes-256-gcm");
-        this.blindIndexKey = derive32ByteKey(blindKeySeed, "hmac-blind-index");
-        byte[] baseSigning = derive32ByteKey(signingKeySeed, "base-signing");
+        this.piiAesKey = derive32ByteKey(piiKeySeed, "pii-aes-256-gcm", EPHEMERAL_PII_KEY);
+        this.blindIndexKey = derive32ByteKey(blindKeySeed, "hmac-blind-index", EPHEMERAL_BLIND_KEY);
+        byte[] baseSigning = derive32ByteKey(signingKeySeed, "base-signing", EPHEMERAL_SIGN_KEY);
         this.jwtSigningKey = deriveSubkey(baseSigning, "jwt-session-hs256");
         this.ssoSigningKey = deriveSubkey(baseSigning, "sso-assertion-hs256");
         this.otpSigningKey = deriveSubkey(baseSigning, "otp-scoped-hmac");
@@ -241,16 +248,19 @@ public class AuthCryptoService {
         );
     }
 
-    private byte[] derive32ByteKey(String configured, String label) {
+    private static byte[] randomKeyBytes() {
+        byte[] bytes = new byte[32];
+        PROCESS_RANDOM.nextBytes(bytes);
+        return bytes;
+    }
+
+    private byte[] derive32ByteKey(String configured, String label, byte[] ephemeralFallback) {
         try {
             MessageDigest sha = MessageDigest.getInstance("SHA-256");
             if (configured != null && configured.trim().length() >= 16) {
                 return sha.digest((label + ":" + configured.trim()).getBytes(StandardCharsets.UTF_8));
             }
-            // Ephemeral per-process random 256-bit key when explicit env secret is absent
-            byte[] ephemeral = new byte[32];
-            secureRandom.nextBytes(ephemeral);
-            return ephemeral;
+            return ephemeralFallback.clone();
         } catch (GeneralSecurityException ex) {
             throw new IllegalStateException(ex);
         }

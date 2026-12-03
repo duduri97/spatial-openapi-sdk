@@ -100,7 +100,9 @@ public class UnifiedAuthService {
             String loginId, String ssoSubject, String rawPassword, String displayName,
             String email, boolean emailVerified, boolean pwdChangeReq, String roles) {
         String blind = crypto.blindIndex(email);
-        if (accountRepo.findByEmailBlindIndex(blind).isPresent()) {
+        if (accountRepo.findByLoginId(loginId).isPresent()
+                || accountRepo.findByEmailBlindIndex(blind).isPresent()
+                || (ssoSubject != null && accountRepo.findBySsoSubject(ssoSubject).isPresent())) {
             return;
         }
         String pwdHash = rawPassword != null ? crypto.hashPassword(rawPassword) : null;

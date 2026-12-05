@@ -7,6 +7,12 @@ Java/Spring Boot 기반 **엔터프라이즈 공간정보 OpenAPI & OGC API - Fe
 
 ![관제 및 API 모니터링 콘솔 프리뷰](docs/preview-v140-gateway.png)
 
+## 만든 배경
+
+- **실무 문제:** 공간정보 API를 외부에 제공하면 API 키 관리, 호출량 제한, 요청 로그 증가, 좌표계 차이가 함께 문제가 됩니다.
+- **이 저장소에서 한 것:** Spring Boot로 API 키 인증·호출량 제한·좌표 변환·OGC 표준 조회·WMS 캐시를 갖춘 게이트웨이를 공개·합성 데이터로 구현했습니다.
+- **실무와의 연결:** 운영에서 다루던 인증·암호화·로그 관리 경험을 회사 코드 없이 다시 설계하고 테스트로 검증했습니다.
+
 ## 4-Repo 생태계 내 역할
 
 본 레포지토리는 단독으로도 완전하게 실행되며, 로컬에서 [realtime-3d-twin](https://github.com/duduri97/realtime-3d-twin) · [sql-tuning-lab](https://github.com/duduri97/sql-tuning-lab) · [spatial-data-qa](https://github.com/duduri97/spatial-data-qa)와 함께 실행할 경우 **검증 통과 안전구역 발행 조회, 3D 설비 좌표의 `EPSG:5179/5186` · `RTC(lx, ly, lz)` 실시간 변환, OGC WMS 타일 및 보안·활동 롤업 메트릭을 제공**합니다.

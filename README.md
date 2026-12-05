@@ -23,9 +23,9 @@ flowchart LR
 
 ## 핵심 설계 포인트
 
-1. **평문 없는 `SHA-256` 상수시간 API 키 보안 (`v1.3.0`)**: DB에는 `keyPrefix`와 `SHA-256` 해시(`keyHash`)만 저장하고 원문 키는 발급 시 단 1회만 반환합니다. 인증 시 `MessageDigest.isEqual` 상수시간 비교(빈 접두어 더미 비교 포함)로 타이밍 부채널을 완화하며, 롤업 테이블에도 마스킹 식별자만 저장합니다.
-2. **OGC API - Features (Part 1 Core & Part 2 CRS) & OpenAPI 3.0 (`v1.3.0`)**: `/openapi/ogc/collections/{id}/items`에서 `crs=EPSG:5179|5186|3857|4326` 동적 좌표 변환 및 `Content-Crs` 표준 헤더를 지원하며, `/v3/api-docs`와 `/swagger-ui.html`을 내장 제공합니다.
-3. **3D 로컬 원점 (`RTC lx, ly, lz`) 변환 (`v1.3.0`)**: 대규모 투영좌표를 WebGL `Float32` 버퍼에 직접 업로드할 때 발생하는 정점 떨림(Jitter)을 막기 위해 기준점 상대 오프셋(`lx, ly, lz`)과 `Float32` 양자화 스텝(mm)을 계산합니다.
+1. **평문 없는 `SHA-256` 상수시간 API 키 보안**: DB에는 `keyPrefix`와 `SHA-256` 해시(`keyHash`)만 저장하고 원문 키는 발급 시 단 1회만 반환합니다. 인증 시 `MessageDigest.isEqual` 상수시간 비교(빈 접두어 더미 비교 포함)로 타이밍 부채널을 완화하며, 롤업 테이블에도 마스킹 식별자만 저장합니다.
+2. **OGC API - Features (Part 1 Core & Part 2 CRS) & OpenAPI 3.0**: `/openapi/ogc/collections/{id}/items`에서 `crs=EPSG:5179|5186|3857|4326` 동적 좌표 변환 및 `Content-Crs` 표준 헤더를 지원하며, `/v3/api-docs`와 `/swagger-ui.html`을 내장 제공합니다.
+3. **3D 로컬 원점 (`RTC lx, ly, lz`) 변환**: 대규모 투영좌표를 WebGL `Float32` 버퍼에 직접 업로드할 때 발생하는 정점 떨림(Jitter)을 막기 위해 기준점 상대 오프셋(`lx, ly, lz`)과 `Float32` 양자화 스텝(mm)을 계산합니다.
 4. **2단계 유량 제어 & 무잠금 배치 롤업**: 초당 **Token Bucket(`Retry-After`)** + 일일 Quota 제어와 `ConcurrentHashMap.merge` 기반 롤백 안전(`O(1)`) 배치 플러시로 동기 DB 병목과 로그 행 폭증을 동시에 제거했습니다.
 5. **순수 Java 좌표 변환 & 2단계 반경 검색**: 외부 네이티브 의존성 없이 `EPSG:4326/3857/5179/5186` 정·역변환과 BBox 선필터 + Haversine 정밀 반경 검색을 수행합니다.
 
@@ -50,11 +50,11 @@ flowchart LR
 | `GET` | `/openapi/v1/features/geojson` | 레이어/BBox 기준 RFC 7946 GeoJSON 조회 |
 | `GET` | `/openapi/v1/features/nearby` | 중심 좌표 기준 반경(m) 내 공간 피처 검색 |
 | `GET` | `/openapi/v1/published-layers/{layer}/geojson` | `spatial-data-qa` 검수 통과 안전구역 배포본 조회 |
-| `GET` · `POST` | `/openapi/v1/subsurface/corridors` · `/cross-section` | **`EPSG:5186` 지하 매설관로 종단면(`Chainage`·심도) 및 평행 굴착 복도 버퍼(`denom=0` 사각지대 제거) 이격 경보 (`v1.6.0`)** |
-| `GET` | `/openapi/v1/features/export` | **힙 상한 보장 청크 스트리밍 내보내기(`NDJSON`/`CSV`, `CWE-113`·`CWE-190` 방어, `v1.4.0`)** |
-| `GET` | `/geoserver/spatial/wms` | **`Singleflight` 스탬피드 병합(`COALESCED_HIT`) · 레이어별 Epoch · `ETag`(`304`) · `stale-if-error` OGC WMS (`v1.6.0`)** |
-| `POST` | `/api/v1/layers/{layer}/invalidate` | `spatial-data-qa` 배포·롤백 시 WMS 타일 캐시 즉시 무효화 웹훅 (`v1.4.0`) |
-| `GET` | `/api/v1/wms/cache-stats` | WMS 타일 캐시 히트율·304 응답 수·리비전 에포크 조회 (`v1.4.0`) |
+| `GET` · `POST` | `/openapi/v1/subsurface/corridors` · `/cross-section` | **`EPSG:5186` 지하 매설관로 종단면(`Chainage`·심도) 및 평행 굴착 복도 버퍼(`denom=0` 사각지대 제거) 이격 경보** |
+| `GET` | `/openapi/v1/features/export` | **힙 상한 보장 청크 스트리밍 내보내기(`NDJSON`/`CSV`, `CWE-113`·`CWE-190` 방어)** |
+| `GET` | `/geoserver/spatial/wms` | **`Singleflight` 스탬피드 병합(`COALESCED_HIT`) · 레이어별 Epoch · `ETag`(`304`) · `stale-if-error` OGC WMS** |
+| `POST` | `/api/v1/layers/{layer}/invalidate` | `spatial-data-qa` 배포·롤백 시 WMS 타일 캐시 즉시 무효화 웹훅 |
+| `GET` | `/api/v1/wms/cache-stats` | WMS 타일 캐시 히트율·304 응답 수·리비전 에포크 조회 |
 | `POST` | `/api/v1/keys/apply` | `SHA-256` 해시 기반 API 키 발급 신청 (원문 1회 반환, `PENDING`) |
 | `POST` | `/api/v1/keys/{id}/approve` · `/revoke` | API 키 승인(`APPROVED`) · 회수(`REVOKED`) — 마스킹 요약 DTO 반환 |
 | `GET` | `/api/v1/metrics/summary` | 무잠금 배치 롤업 통계 및 로그 행 절감률 조회 |

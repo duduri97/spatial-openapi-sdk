@@ -66,6 +66,20 @@ flowchart LR
 | `GET` | `/api/v1/metrics/summary` | 무잠금 배치 롤업 통계 및 로그 행 절감률 조회 |
 | `POST` | `/api/v1/monitor/beacon` | 사용자 화면 활동(`PAGE_VIEW·CLICK·DWELL·EXPORT`) 비콘 멱등 수집 |
 | `GET` | `/api/v1/monitor/dashboard` | 실시간 활동·보안차단(`401/403/429`) 카탈로그 해석 및 PII 마스킹 에러 클러스터 조회 |
+| `POST` | `/api/auth/login` · `/sso/exchange` · `/otp/verify` | 단일 통합 원장(`auth_accounts`) 기반 `ID/PW · SSO · Email OTP` 인증 및 `AES-256-GCM`/`HMAC Blind Index` 암복호화 |
+| `POST` · `GET` | `/api/telemetry/events` · `/summary` · `/report.md` | 쿠키리스 방문·활성 체류시간(`sendBeacon`) 수집 및 주간/월간 Markdown 리포트 생성 |
+
+## HTTP 부하 테스트 실측 요약 ([상세 리포트](docs/LOAD_TEST_REPORT.md))
+
+`loadtest/HttpLoadBenchmark.java`(JDK 21 가상 스레드) 및 `loadtest/k6-spatial-benchmark.js`로 로컬 서버에 실제 동시 부하를 측정한 결과입니다.
+
+| 시나리오 | VUs | TPS | p50 (ms) | p95 (ms) | p99 (ms) | 평균 응답 크기 | 에러율 |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| **WMS Cold Burst (`Singleflight`)** | 32 | 91.5 | 335.58 | 338.16 | 338.78 | 26,776 B | `0.00%` |
+| **WMS Hot Cache (512×512 PNG)** | 50 | 7,474.8 | 3.69 | 22.09 | 50.88 | 26,776 B | `0.00%` |
+| **MVT v2.1 Vector Tile (`.pbf`)** | 50 | **11,182.5** | 3.23 | **11.55** | 20.97 | **935 B (`-96.5%`)** | `0.00%` |
+| **Unified Auth (`PBKDF2` 120k)** | 16 | 228.1 | 64.46 | 109.24 | 191.12 | 557 B | `0.00%` |
+| **Telemetry Ingest (`sendBeacon`)** | 50 | **9,618.2** | 3.44 | 15.34 | 28.91 | 73 B | `0.00%` |
 
 ## 공간데이터 QA 배포본 조회
 

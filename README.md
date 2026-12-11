@@ -5,6 +5,8 @@
 Java/Spring Boot 기반 **엔터프라이즈 공간정보 OpenAPI & OGC API - Features 게이트웨이 + 경량 JavaScript 지도 SDK** 레퍼런스 구현입니다.  
 평문 저장 없는 **`SHA-256` 상수시간 API 키 인증**, 초당 **Token Bucket** 및 일일 Quota 제어, **OGC API - Features Part 1·2 (`Content-Crs`)**, **OpenAPI 3.0 (`/swagger-ui.html`)**, **리비전 연동 `ETag` (`304`) WMS 타일 캐시 & 청크 스트리밍 Export**, 좌표계 변환(`EPSG:4326` ↔ `3857` ↔ `5179` ↔ `5186`) 및 **3D 로컬 원점(`RTC lx, ly, lz`) 정밀 변환**을 공개·합성 데이터로 재현했습니다.
 
+> **English TL;DR**: Java 21 / Spring Boot spatial OpenAPI & OGC gateway featuring pure-Java **MVT v2.1 vector tiles (`11,182 TPS`, `p95 11.55ms`, `-96.5%` bandwidth vs WMS)**, WMS `Singleflight` stampede coalescing, unified `ID/PW · SSO · Email OTP` auth (`AES-256-GCM` + `HMAC-SHA256 Blind Index` + `PBKDF2`), and cookieless telemetry. Includes `.devcontainer` for 1-click GitHub Codespaces and `k6`/JDK 21 load benchmarks.
+
 ![관제 및 API 모니터링 콘솔 프리뷰](docs/preview-v140-gateway.png)
 
 ## 만든 배경

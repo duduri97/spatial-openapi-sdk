@@ -76,7 +76,8 @@ flowchart LR
 | `POST` · `GET` | `/api/v1/files/stage` · `/{groupId}/commit` · `/exports/jobs` | 2단계 커밋 파일 원장(IDOR 방어) · 비동기 Export(`202`, 타인 `404` 격리) · 타임아웃 `confirmApplied` · 5-엔드포인트 화이트리스트 Playground |
 | `GET` · `PUT` · `POST` | `/api/v1/ops/policies` · `/errors/fingerprint` | 런타임 정책 핫스왑(30초 TTL + 범위 폴백) · PII/시크릿 자동 마스킹 오류 핑거프린터 |
 | `GET` | `/api/v1/portal/suggest` · `/categories` · `/featured-layers` | 실시간 레이어 자동완성 · Fail-Closed 분류별 집계 · 추천 레이어 미리보기 메타데이터 |
-| `Filter` | `GatewayTrustHeaderFilter` · `SecurityGuardrails` | 외부 `/internal/**` `403` 차단 · 단일 `X-Caller-Service` 검증 · SSRF/XXE/IDOR/`CWE-190`/`CWE-113`/CSV Formula/매직바이트 방어 (**JaCoCo Line `88.3%`**, `36/36` JUnit) |
+| `POST` · `GET` | `/api/v1/governance/proxies` · `/access-policy/evaluate` | **한시 권한 위임(`RoleProxy`: 자기위임·재위임 차단, 최대 14일 자동만료·감사 회수)** · **IPv4 CIDR(차단 우선) + 업무시간 접근 정책 엔진** |
+| `Filter` | `GatewayTrustHeaderFilter` · `SecurityGuardrails` | 외부 `/internal/**` `403` 차단 · 단일 `X-Caller-Service` 검증 · SSRF/XXE/IDOR/`CWE-190`/`CWE-113`/CSV Formula/매직바이트 방어 (**JaCoCo Line `87.9%`**, `39/39` JUnit) |
 
 ## HTTP 부하 테스트 실측 요약 ([상세 리포트](docs/LOAD_TEST_REPORT.md))
 

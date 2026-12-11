@@ -70,6 +70,13 @@ flowchart LR
 | `GET` | `/api/v1/monitor/dashboard` | 실시간 활동·보안차단(`401/403/429`) 카탈로그 해석 및 PII 마스킹 에러 클러스터 조회 |
 | `POST` | `/api/auth/login` · `/sso/exchange` · `/otp/verify` | 단일 통합 원장(`auth_accounts`) 기반 `ID/PW · SSO · Email OTP` 인증 및 `AES-256-GCM`/`HMAC Blind Index` 암복호화 |
 | `POST` · `GET` | `/api/telemetry/events` · `/summary` · `/report.md` | 쿠키리스 방문·활성 체류시간(`sendBeacon`) 수집 및 주간/월간 Markdown 리포트 생성 |
+| `GET` · `PUT` | `/embed/map` · `/api/v1/layers/{layer}/security-grade` | API 키별 동적 `CSP frame-ancestors` 임베드 게이트웨이(`apiKey` URL 제거) · Fail-Fast 보안등급(`403`, 30초 TTL) |
+| `GET` | `/api/v1/sdk/download.zip` | 오리진·CRS가 주입된 폐쇄망 호환 맞춤형 JS 지도 SDK `.zip` 동적 패키징 |
+| `POST` · `GET` | `/api/v1/analysis/execute` · `/catalog` · `/history` | 6종 공통 공간분석(`BUFFER/DISTANCE/AREA_LENGTH/INTERSECT_CHECK/BBOX_CLIP/CENTROID`), 동시 2건/대기 20건 `Semaphore` 큐 & 30초 백오프 캐시 |
+| `POST` · `GET` | `/api/v1/files/stage` · `/{groupId}/commit` · `/exports/jobs` | 2단계 커밋 파일 원장(IDOR 방어) · 비동기 Export(`202`, 타인 `404` 격리) · 타임아웃 `confirmApplied` · 5-엔드포인트 화이트리스트 Playground |
+| `GET` · `PUT` · `POST` | `/api/v1/ops/policies` · `/errors/fingerprint` | 런타임 정책 핫스왑(30초 TTL + 범위 폴백) · PII/시크릿 자동 마스킹 오류 핑거프린터 |
+| `GET` | `/api/v1/portal/suggest` · `/categories` · `/featured-layers` | 실시간 레이어 자동완성 · Fail-Closed 분류별 집계 · 추천 레이어 미리보기 메타데이터 |
+| `Filter` | `GatewayTrustHeaderFilter` · `SecurityGuardrails` | 외부 `/internal/**` `403` 차단 · 단일 `X-Caller-Service` 검증 · SSRF/XXE/IDOR/`CWE-190`/`CWE-113`/CSV Formula/매직바이트 방어 (**JaCoCo Line `88.3%`**, `36/36` JUnit) |
 
 ## HTTP 부하 테스트 실측 요약 ([상세 리포트](docs/LOAD_TEST_REPORT.md))
 

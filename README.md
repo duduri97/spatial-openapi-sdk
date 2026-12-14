@@ -1,11 +1,17 @@
-# spatial-openapi-sdk
+# spatial-openapi-sdk (`v2.6.0`)
 
 [![CI](https://github.com/duduri97/spatial-openapi-sdk/actions/workflows/ci.yml/badge.svg)](https://github.com/duduri97/spatial-openapi-sdk/actions/workflows/ci.yml)
+[![JUnit 39/39 + JaCoCo 87.9%](https://img.shields.io/badge/Coverage-JaCoCo_87.9%25_(39%2F39_JUnit)-10b981)](https://github.com/duduri97/spatial-openapi-sdk/actions)
+[![Open in GitHub Codespaces](https://img.shields.io/badge/Codespaces-1--Click_Run-0ea5e9?logo=github)](https://codespaces.new/duduri97/spatial-openapi-sdk)
 
-Java/Spring Boot 기반 **엔터프라이즈 공간정보 OpenAPI & OGC API - Features 게이트웨이 + 경량 JavaScript 지도 SDK** 레퍼런스 구현입니다.  
-평문 저장 없는 **`SHA-256` 상수시간 API 키 인증**, 초당 **Token Bucket** 및 일일 Quota 제어, **OGC API - Features Part 1·2 (`Content-Crs`)**, **OpenAPI 3.0 (`/swagger-ui.html`)**, **리비전 연동 `ETag` (`304`) WMS 타일 캐시 & 청크 스트리밍 Export**, 좌표계 변환(`EPSG:4326` ↔ `3857` ↔ `5179` ↔ `5186`) 및 **3D 로컬 원점(`RTC lx, ly, lz`) 정밀 변환**을 공개·합성 데이터로 재현했습니다.
+> **Ecosystem Navigation**: [🌐 Tool Hub (`duduri97.github.io`)](https://duduri97.github.io/?from=github) · [🧊 `realtime-3d-twin`](https://github.com/duduri97/realtime-3d-twin) · [**🛡️ `spatial-openapi-sdk`**](https://github.com/duduri97/spatial-openapi-sdk) · [⚡ `sql-tuning-lab`](https://github.com/duduri97/sql-tuning-lab) · [🗺️ `spatial-data-qa`](https://github.com/duduri97/spatial-data-qa) · [👤 Profile](https://github.com/duduri97)
+>
+> **Try Companion Zero-Upload Browser Tools**: [🔐 AES-256-GCM + Blind Index Simulator](https://duduri97.github.io/tools/crypto-blind-index/?from=github) · [🧭 Korean CRS Converter (`ko`/`en`)](https://duduri97.github.io/tools/crs-converter/?from=github) · [📐 WKT ↔ GeoJSON Map Editor (`ko`/`en`)](https://duduri97.github.io/tools/wkt-geojson/?from=github)
 
-> **English TL;DR**: Java 21 / Spring Boot spatial OpenAPI & OGC gateway featuring pure-Java **MVT v2.1 vector tiles (`11,182 TPS`, `p95 11.55ms`, `-96.5%` bandwidth vs WMS)**, WMS `Singleflight` stampede coalescing, unified `ID/PW · SSO · Email OTP` auth (`AES-256-GCM` + `HMAC-SHA256 Blind Index` + `PBKDF2`), and cookieless telemetry. Includes `.devcontainer` for 1-click GitHub Codespaces and `k6`/JDK 21 load benchmarks.
+Java 21 / Spring Boot 4 기반 **엔터프라이즈 공간정보 OpenAPI & OGC API - Features 게이트웨이 · 통합 인증(`AES-256-GCM` / `Blind Index`) · 접근 거버넌스(`RoleProxy` / `CIDR`) · 맞춤형 지도 SDK 패키저** 레퍼런스 구현입니다.  
+평문 저장 없는 **`SHA-256` 상수시간 API 키 인증**, 초당 **Token Bucket** 및 일일 Quota 제어, **순수 Java MVT v2.1 벡터 타일(`11,182 TPS`, `-96.5%` 대역폭)**, **WMS `Singleflight` 스탬피드 병합**, **동적 `CSP frame-ancestors` 임베드 게이트웨이**, **6종 공간분석 동시성 큐(`Semaphore`)**, **한시 권한 위임(`RoleProxy`) & IPv4 CIDR 정책**을 H2 및 PostgreSQL 16 CI(**JaCoCo `87.9%`**, `39/39` JUnit)로 검증했습니다.
+
+> **English TL;DR**: Java 21 / Spring Boot 4 spatial OpenAPI & OGC gateway featuring pure-Java **MVT v2.1 vector tiles (`11,182.5 TPS`, `p95 11.55ms`, `-96.5%` bandwidth vs WMS)**, WMS `Singleflight` stampede coalescing (`32 concurrent cold misses -> 1 render`), unified `ID/PW · SSO · Email OTP` auth (`AES-256-GCM` + `HMAC-SHA256 Blind Index` + `PBKDF2`), temporary **Role Proxy delegation** (anti-chaining + 14d TTL) & **IPv4 CIDR access policy**, dynamic `CSP frame-ancestors` embed gateway, and **JaCoCo `87.9%` line coverage** (`>= 80%` CI gate).
 
 ![관제 및 API 모니터링 콘솔 프리뷰](docs/preview-v140-gateway.png)
 
@@ -36,6 +42,21 @@ flowchart LR
 3. **3D 로컬 원점 (`RTC lx, ly, lz`) 변환**: 대규모 투영좌표를 WebGL `Float32` 버퍼에 직접 업로드할 때 발생하는 정점 떨림(Jitter)을 막기 위해 기준점 상대 오프셋(`lx, ly, lz`)과 `Float32` 양자화 스텝(mm)을 계산합니다.
 4. **2단계 유량 제어 & 무잠금 배치 롤업**: 초당 **Token Bucket(`Retry-After`)** + 일일 Quota 제어와 `ConcurrentHashMap.merge` 기반 롤백 안전(`O(1)`) 배치 플러시로 동기 DB 병목과 로그 행 폭증을 동시에 제거했습니다.
 5. **순수 Java 좌표 변환 & 2단계 반경 검색**: 외부 네이티브 의존성 없이 `EPSG:4326/3857/5179/5186` 정·역변환과 BBox 선필터 + Haversine 정밀 반경 검색을 수행합니다.
+6. **단일 원장 통합 인증 (`AES-256-GCM` + `HMAC Blind Index`) & 한시 권한 위임(`RoleProxy` / `CIDR`)**: 이메일 등 PII는 매번 다른 96-bit 랜덤 IV로 암호화(`v1:k1:...`)하면서 `HMAC-SHA256` Blind Index로 `O(1) UNIQUE` 조회를 유지하고, 권한 위임 시 자기위임 및 프록시 보유자의 연쇄 재위임(proxy-to-proxy)을 원천 차단합니다.
+
+## 🔬 엔지니어링 Deep-Dive (Singleflight & Anti-Chained RoleProxy)
+
+```mermaid
+sequenceDiagram
+    participant C as "32 Concurrent Clients"
+    participant SF as "WmsTileCacheService (Singleflight)"
+    participant R as "WMS Renderer / Upstream"
+    C->>SF: "GET /geoserver/spatial/wms (Cold Tile Key K)"
+    Note over SF: "1st thread creates CompletableFuture in inFlight map;\n31 threads await the exact same future"
+    SF->>R: "1 Upstream Render Call (instead of 32)"
+    R-->>SF: "PNG Bytes + ETag (Epoch)"
+    SF-->>C: "All 32 clients receive identical tile (3.2ms p50-p99 spread)"
+```
 
 ## 빠른 실행
 

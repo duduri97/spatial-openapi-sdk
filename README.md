@@ -4,12 +4,10 @@
 [![JUnit 39/39 + JaCoCo 87.9%](https://img.shields.io/badge/Coverage-JaCoCo_87.9%25_(39%2F39_JUnit)-10b981)](https://github.com/duduri97/spatial-openapi-sdk/actions)
 [![Open in GitHub Codespaces](https://img.shields.io/badge/Codespaces-1--Click_Run-0ea5e9?logo=github)](https://codespaces.new/duduri97/spatial-openapi-sdk)
 
-> **Ecosystem Navigation**: [🌐 Tool Hub (`duduri97.github.io`)](https://duduri97.github.io/?from=github) · [🧊 `realtime-3d-twin`](https://github.com/duduri97/realtime-3d-twin) · [**🛡️ `spatial-openapi-sdk`**](https://github.com/duduri97/spatial-openapi-sdk) · [⚡ `sql-tuning-lab`](https://github.com/duduri97/sql-tuning-lab) · [🗺️ `spatial-data-qa`](https://github.com/duduri97/spatial-data-qa) · [👤 Profile](https://github.com/duduri97)
->
-> **Try Companion Zero-Upload Browser Tools**: [🔐 AES-256-GCM + Blind Index Simulator](https://duduri97.github.io/tools/crypto-blind-index/?from=github) · [🧭 Korean CRS Converter (`ko`/`en`)](https://duduri97.github.io/tools/crs-converter/?from=github) · [📐 WKT ↔ GeoJSON Map Editor (`ko`/`en`)](https://duduri97.github.io/tools/wkt-geojson/?from=github)
+**공공 공간정보 OpenAPI 게이트웨이를 Java 21 · Spring Boot 4로 다시 설계한 저장소입니다.** API 키 인증·호출량 제한·벡터 타일·WMS 캐시·통합 인증을 회사 코드 없이 합성 데이터로 구현했습니다.
 
-Java 21 / Spring Boot 4 기반 **엔터프라이즈 공간정보 OpenAPI & OGC API - Features 게이트웨이 · 통합 인증(`AES-256-GCM` / `Blind Index`) · 접근 거버넌스(`RoleProxy` / `CIDR`) · 맞춤형 지도 SDK 패키저** 레퍼런스 구현입니다.  
-평문 저장 없는 **`SHA-256` 상수시간 API 키 인증**, 초당 **Token Bucket** 및 일일 Quota 제어, **순수 Java MVT v2.1 벡터 타일(`11,182 TPS`, `-96.5%` 대역폭)**, **WMS `Singleflight` 스탬피드 병합**, **동적 `CSP frame-ancestors` 임베드 게이트웨이**, **6종 공간분석 동시성 큐(`Semaphore`)**, **한시 권한 위임(`RoleProxy`) & IPv4 CIDR 정책**을 H2 및 PostgreSQL 16 CI(**JaCoCo `87.9%`**, `39/39` JUnit)로 검증했습니다.
+- **결과:** MVT 벡터 타일 `11,182 TPS` (p95 `11.55ms`, WMS 대비 대역폭 `-96.5%`) · 동시 캐시 미스 32건을 렌더 1회로 병합 · JaCoCo `87.9%` (JUnit `39/39`)
+- **바로 보기:** [부하 테스트 리포트](docs/LOAD_TEST_REPORT.md) · [Codespaces로 바로 실행](https://codespaces.new/duduri97/spatial-openapi-sdk) · [암호화·Blind Index 시뮬레이터](https://duduri97.github.io/tools/crypto-blind-index/?from=github)
 
 > **English TL;DR**: Java 21 / Spring Boot 4 spatial OpenAPI & OGC gateway featuring pure-Java **MVT v2.1 vector tiles (`11,182.5 TPS`, `p95 11.55ms`, `-96.5%` bandwidth vs WMS)**, WMS `Singleflight` stampede coalescing (`32 concurrent cold misses -> 1 render`), unified `ID/PW · SSO · Email OTP` auth (`AES-256-GCM` + `HMAC-SHA256 Blind Index` + `PBKDF2`), temporary **Role Proxy delegation** (anti-chaining + 14d TTL) & **IPv4 CIDR access policy**, dynamic `CSP frame-ancestors` embed gateway, and **JaCoCo `87.9%` line coverage** (`>= 80%` CI gate).
 
@@ -127,3 +125,9 @@ $env:SPATIAL_QA_BASE_URL = 'http://127.0.0.1:8082'
 docker compose up -d
 .\scripts\publish-geoserver.ps1
 ```
+
+## 관련 저장소·도구
+
+> **Ecosystem Navigation**: [🌐 Tool Hub (`duduri97.github.io`)](https://duduri97.github.io/?from=github) · [🧊 `realtime-3d-twin`](https://github.com/duduri97/realtime-3d-twin) · [**🛡️ `spatial-openapi-sdk`**](https://github.com/duduri97/spatial-openapi-sdk) · [⚡ `sql-tuning-lab`](https://github.com/duduri97/sql-tuning-lab) · [🗺️ `spatial-data-qa`](https://github.com/duduri97/spatial-data-qa) · [👤 Profile](https://github.com/duduri97)
+>
+> **Try Companion Zero-Upload Browser Tools**: [🔐 AES-256-GCM + Blind Index Simulator](https://duduri97.github.io/tools/crypto-blind-index/?from=github) · [🧭 Korean CRS Converter (`ko`/`en`)](https://duduri97.github.io/tools/crs-converter/?from=github) · [📐 WKT ↔ GeoJSON Map Editor (`ko`/`en`)](https://duduri97.github.io/tools/wkt-geojson/?from=github)

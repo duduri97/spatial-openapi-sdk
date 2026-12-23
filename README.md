@@ -16,6 +16,8 @@ flowchart LR
     Z -->|좁은 화면| P[(점 데이터 + 공간 인덱스)]
     O --> M[PostGIS가 타일 만들기]
     P --> M
+    M ~~~ pad["&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"]
+    style pad fill:none,stroke:none
 ```
 
 ## 숫자로 보면

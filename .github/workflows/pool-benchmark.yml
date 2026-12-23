@@ -4,6 +4,7 @@ on:
   workflow_dispatch:
   push:
     branches: [ 'bench-pool/**' ]
+    paths-ignore: [ '**.md' ]
 
 permissions:
   contents: read

@@ -4,7 +4,7 @@
 
 지도 타일과 공간분석을 API로 내주는 게이트웨이입니다. API 키 발급과 호출량 제한, 사용 기록까지 다뤘어요.
 
-**[▶ Codespaces로 바로 실행](https://codespaces.new/duduri97/spatial-openapi-sdk)** · [PostGIS 측정 결과](docs/POSTGIS_TILE_BENCHMARK.md) · [메모리 DB 부하 시험](docs/LOAD_TEST_REPORT.md)
+**[▶ Codespaces로 바로 실행](https://codespaces.new/duduri97/spatial-openapi-sdk)** · [PostGIS 측정 결과](docs/POSTGIS_TILE_BENCHMARK.md) · [연결 풀 측정 결과](docs/CONNECTION_POOL_BENCHMARK.md) · [메모리 DB 부하 시험](docs/LOAD_TEST_REPORT.md)
 
 ## 구조
 
@@ -31,6 +31,7 @@ flowchart LR
 | 동네 (축척 14) | 0.8~1.0ms | 0.5~0.6ms | 같음 |
 
 - 넓은 화면은 데이터의 11%를 읽어야 해서 공간 인덱스만으로는 빨라지지 않았습니다. 그래서 칸별 개수를 미리 묶어 둔 요약 표를 씁니다.
+- 느린 넓은 화면 요청이 DB 연결 10개를 붙잡으면, 동네 타일의 p95가 약 5ms에서 0.3~1.1초로 늘었습니다. 연결을 30개로 늘려도 0.17~0.19초였고, 조회를 고치니 **연결 10개 그대로 약 5ms**였습니다. ([조건과 전체 결과](docs/CONNECTION_POOL_BENCHMARK.md))
 - 같은 이미지 타일을 24번 동시에 불러도 렌더는 **1회**입니다. (테스트로 횟수 확인)
 
 ## 할 수 있는 것

@@ -37,6 +37,7 @@ class MvtSseAndPrometheusIntegrationTest {
         MvcResult tileRes = mockMvc.perform(get("/tiles/v1/14/13970/6344.mvt"))
                 .andExpect(status().isOk())
                 .andExpect(header().string("X-Tile-Format", "MVT-2.1"))
+                .andExpect(header().doesNotExist("Server-Timing"))
                 .andReturn();
 
         byte[] pbf = tileRes.getResponse().getContentAsByteArray();

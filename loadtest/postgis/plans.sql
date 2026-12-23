@@ -38,8 +38,18 @@ SELECT z, method, string_agg(DISTINCT node, ', ') AS plan,
        percentile_disc(0.5) WITHIN GROUP (ORDER BY buffers) AS buffers,
        round(percentile_cont(0.5) WITHIN GROUP (ORDER BY ms)::numeric, 3) AS ms_median, round(max(ms), 3) AS ms_max
 FROM bench_plans GROUP BY z, method ORDER BY z, array_position(ARRAY['none', 'btree', 'gist'], method);
-\echo '### tiles where the three ways returned different row counts (must be 0)'
-SELECT count(*) AS mismatched FROM (SELECT z, draw FROM bench_plans GROUP BY z, draw HAVING count(DISTINCT row_count) > 1) d;
+-- && compares boxes that the index keeps as float4, about 1 m wide at these coordinates. So it may add points
+-- just outside the edge, but must never miss one. Counted here against the exact rectangle.
+CREATE TEMP TABLE found AS
+SELECT t.z, t.draw, ST_Intersects(f.geom, t.e) AS inside, ST_Distance(f.geom, t.e) AS metres
+FROM (SELECT z, draw, ST_TileEnvelope(z, x, y) AS e FROM bench_tiles WHERE draw <= 20) t
+JOIN spatial_features f ON f.geom && t.e;
+\echo '### same rows? exact rectangle against longitude/latitude (must be 0), then what && added'
+SELECT count(*) AS tiles, count(*) FILTER (WHERE f.n <> p.row_count) AS tiles_different
+FROM (SELECT z, draw, count(*) FILTER (WHERE inside) AS n FROM found GROUP BY z, draw) f
+JOIN bench_plans p USING (z, draw) WHERE p.method = 'btree';
+SELECT count(*) AS found, count(*) FILTER (WHERE NOT inside) AS added, count(DISTINCT (z, draw)) FILTER (WHERE NOT inside) AS in_tiles,
+       round(max(metres)::numeric, 3) AS farthest_m FROM found;
 \echo '### sizes'
 SELECT (SELECT count(*) FROM spatial_features) AS points, pg_size_pretty(pg_table_size('spatial_features')) AS table_size,
        pg_size_pretty(pg_relation_size('idx_spatial_bbox')) AS btree, pg_size_pretty(pg_relation_size('idx_spatial_geom')) AS gist,

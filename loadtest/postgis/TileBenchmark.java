@@ -49,15 +49,18 @@ public class TileBenchmark {
         }
 
         int different = 0, compared = 0;
+        long points = 0, gap = 0;
         for (int z : new int[]{14, 16}) {
             for (Tile t : byZoom.get(z)) {
                 compared++;
-                if (!get("v1", t).headers().firstValue("X-Feature-Count").equals(get("v2", t).headers().firstValue("X-Feature-Count"))) {
-                    different++;
-                }
+                long v1 = features(get("v1", t)), v2 = features(get("v2", t));
+                points += v1;
+                gap += Math.abs(v1 - v2);
+                different += v1 == v2 ? 0 : 1;
             }
         }
-        System.out.println("### tiles where v1 and v2 returned different point counts at z14, z16: " + different + " of " + compared);
+        System.out.println("### tiles where v1 and v2 returned different point counts at z14, z16: " + different + " of " + compared
+                + " (" + gap + " of " + points + " points)");
 
         header("### API, one user");
         for (int z : byZoom.keySet()) {
@@ -99,7 +102,7 @@ public class TileBenchmark {
                         try {
                             HttpResponse<byte[]> res = get(version, t);
                             into.add((System.nanoTime() - t0) / 1e6, res.body().length,
-                                    Long.parseLong(res.headers().firstValue("X-Feature-Count").orElseThrow()));
+                                    features(res));
                         } catch (Exception e) {
                             into.failed.incrementAndGet();
                         }
@@ -117,6 +120,10 @@ public class TileBenchmark {
             throw new IllegalStateException("HTTP " + res.statusCode() + " " + uri);
         }
         return res;
+    }
+
+    static long features(HttpResponse<byte[]> res) {
+        return Long.parseLong(res.headers().firstValue("X-Feature-Count").orElseThrow());
     }
 
     static void header(String title) {

@@ -48,6 +48,10 @@ API 키마다 정해 둔 호출량을 **서버 두 대가 함께 지키는지** 
 - 하루 한도는 초당 40건, 초당 제한은 초당 300건으로 보냄. 제시간에 보내고 늦은 응답을 기다리지 않음.
 - 실행: [1차](https://github.com/duduri97/spatial-openapi-sdk/actions/runs/51271092975)(Intel Xeon), [2차](https://github.com/duduri97/spatial-openapi-sdk/actions/runs/51272284516)(AMD EPYC), [3차](https://github.com/duduri97/spatial-openapi-sdk/actions/runs/51274061926)(AMD EPYC), [4차](https://github.com/duduri97/spatial-openapi-sdk/actions/runs/51275113878)(AMD EPYC). 1·2차가 실패로 표시된 것은 함께 돌린 테스트 작업 때문이고, 측정 작업은 끝까지 돌았다.
 
+## 3D로 다시 보기
+
+[지도 뷰어에서 600건을 재생](https://duduri97.github.io/spatial-map-viewer/?from=github#m=3d&r=day)할 수 있습니다. 재생할 기록을 남기려고 두 번 더 쟀고([5차](https://github.com/duduri97/spatial-openapi-sdk/actions/runs/51278348104), [6차](https://github.com/duduri97/spatial-openapi-sdk/actions/runs/51279257965)), 하루 한도는 네 번 모두 400건 → 200건이었습니다. 화면에는 5차의 첫 번째 컴퓨터 기록이 나옵니다.
+
 ## 한계
 
 - 서버와 DB가 한 컴퓨터에 있어 네트워크를 오가는 시간이 빠졌다. 실제로는 요청마다 한 번 더 오간다.

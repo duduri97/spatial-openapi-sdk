@@ -8,10 +8,10 @@
 
 **공공 공간정보 OpenAPI 게이트웨이를 Java 21 · Spring Boot 4로 다시 설계한 저장소입니다.** API 키 인증·호출량 제한·벡터 타일·WMS 캐시·통합 인증을 회사 코드 없이 합성 데이터로 구현했습니다.
 
-- **결과:** MVT 벡터 타일 `11,182 TPS` (p95 `11.55ms`, WMS 대비 대역폭 `-96.5%`) · 동시 캐시 미스 32건을 렌더 1회로 병합 · JaCoCo `87.9%` (JUnit `39/39`)
+- **결과:** MVT 벡터 타일 `11,182 TPS` (메모리 DB, 도형 8개 타일 기준 · p95 `11.55ms`, WMS 대비 대역폭 `-96.5%`) · 동시 캐시 미스 24건을 렌더 1회로 병합(테스트로 횟수 확인) · JaCoCo `87.9%` (JUnit `39/39`)
 - **바로 보기:** [부하 테스트 리포트](LOAD_TEST_REPORT.md) · [Codespaces로 바로 실행](https://codespaces.new/duduri97/spatial-openapi-sdk) · [암호화·Blind Index 시뮬레이터](https://duduri97.github.io/tools/crypto-blind-index/?from=github)
 
-> **English TL;DR**: Java 21 / Spring Boot 4 spatial OpenAPI & OGC gateway featuring pure-Java **MVT v2.1 vector tiles (`11,182.5 TPS`, `p95 11.55ms`, `-96.5%` bandwidth vs WMS)**, WMS `Singleflight` stampede coalescing (`32 concurrent cold misses -> 1 render`), unified `ID/PW · SSO · Email OTP` auth (`AES-256-GCM` + `HMAC-SHA256 Blind Index` + `PBKDF2`), temporary **Role Proxy delegation** (anti-chaining + 14d TTL) & **IPv4 CIDR access policy**, dynamic `CSP frame-ancestors` embed gateway, and **JaCoCo `87.9%` line coverage** (`>= 80%` CI gate).
+> **English TL;DR**: Java 21 / Spring Boot 4 spatial OpenAPI & OGC gateway featuring pure-Java **MVT v2.1 vector tiles (`11,182.5 TPS`, `p95 11.55ms`, `-96.5%` bandwidth vs WMS)**, WMS `Singleflight` stampede coalescing (`24 concurrent cold misses -> 1 render`, asserted in tests), unified `ID/PW · SSO · Email OTP` auth (`AES-256-GCM` + `HMAC-SHA256 Blind Index` + `PBKDF2`), temporary **Role Proxy delegation** (anti-chaining + 14d TTL) & **IPv4 CIDR access policy**, dynamic `CSP frame-ancestors` embed gateway, and **JaCoCo `87.9%` line coverage** (`>= 80%` CI gate).
 
 ![관제 및 API 모니터링 콘솔 프리뷰](preview-v140-gateway.png)
 

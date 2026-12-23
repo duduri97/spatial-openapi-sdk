@@ -19,17 +19,17 @@ public class ApiKeyAuthFilter extends OncePerRequestFilter {
     private final ApiKeyService apiKeyService;
     private final ApiUsageMetricsService metricsService;
     private final ActivityMonitorService monitorService;
-    private final TokenBucketRateLimiter rateLimiter;
+    private final CallLimiter callLimiter;
 
     public ApiKeyAuthFilter(
             ApiKeyService apiKeyService,
             ApiUsageMetricsService metricsService,
             ActivityMonitorService monitorService,
-            TokenBucketRateLimiter rateLimiter) {
+            CallLimiter callLimiter) {
         this.apiKeyService = apiKeyService;
         this.metricsService = metricsService;
         this.monitorService = monitorService;
-        this.rateLimiter = rateLimiter;
+        this.callLimiter = callLimiter;
     }
 
     @Override
@@ -70,14 +70,15 @@ public class ApiKeyAuthFilter extends OncePerRequestFilter {
             return;
         }
 
-        if (!rateLimiter.tryAcquire(trackingKey)) {
+        CallLimiter.Decision decision = callLimiter.tryAcquire(trackingKey, apiKey.getDailyQuota());
+        if (decision == CallLimiter.Decision.TOO_FAST) {
             response.setHeader("Retry-After", "1");
             monitorService.recordApiAccess(reqId, maskedActor, request.getMethod(), request.getRequestURI(), layerParam, 429, 1L, "RATE_LIMIT_EXCEEDED");
             writeJsonError(response, 429, "RATE_LIMIT_EXCEEDED", "Per-second token bucket rate limit exceeded.");
             return;
         }
 
-        if (!metricsService.tryConsumeDailyQuota(trackingKey, apiKey.getDailyQuota())) {
+        if (decision == CallLimiter.Decision.DAILY_QUOTA_USED) {
             monitorService.recordApiAccess(reqId, maskedActor, request.getMethod(), request.getRequestURI(), layerParam, 429, 1L, "DAILY_QUOTA_EXCEEDED");
             writeJsonError(response, 429, "DAILY_QUOTA_EXCEEDED", "Daily quota limit reached: " + apiKey.getDailyQuota());
             return;

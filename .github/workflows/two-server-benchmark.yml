@@ -76,7 +76,7 @@ jobs:
             echo "$(nproc) vCPU, $(free -g | awk '/Mem/{print $2}') GB, $(lscpu | sed -n 's/^Model name: *//p')"
             for version in $([ $round = 1 ] && echo before after || echo after before); do
               bash start.sh $version
-              java loadtest/two-servers/TwoServerBenchmark.java limits "$version $round" $two
+              java -Dtrace=day-$version.csv loadtest/two-servers/TwoServerBenchmark.java limits "$version $round" $two
               bash start.sh $version --spatial.ratelimit.permits-per-second=1000000 --spatial.ratelimit.burst-capacity=1000000
               java loadtest/two-servers/TwoServerBenchmark.java cost "$version $round" $two
             done
@@ -85,6 +85,12 @@ jobs:
           grep ' ERROR ' api.log | cut -c1-300 | head -3 | tee -a result.txt || true
           { echo '```'; cat result.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
           printf '::notice title=two-server-benchmark::%s\n' "$(sed 's/%/%25/g' result.txt | awk '{printf "%s%%0A", $0}')"
+      - name: Print the day test for the replay on the 3D map
+        run: |
+          # at ms, server, status, total ms
+          for version in before after; do
+            gzip -9c day-$version.csv | base64 -w0 | fold -w 3900 | awk -v m=$version '{print "::notice title=replay-day-" m "-" NR "::" $0}'; echo
+          done
       - uses: actions/upload-artifact@v6
         if: always()
         with:
@@ -92,6 +98,7 @@ jobs:
           path: |
             result.txt
             api.log
+            day-*.csv
 
   test:
     runs-on: ubuntu-latest

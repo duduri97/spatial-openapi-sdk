@@ -40,6 +40,17 @@
 - 연결 대기와 점유 시간은 서버가 응답 헤더 `Server-Timing`으로 알려 준다. `spatial.server-timing.enabled=true`일 때만 켜지고 기본은 꺼져 있다.
 - 실행: [1차](https://github.com/duduri97/spatial-openapi-sdk/actions/runs/51261709045)(AMD EPYC), [2차](https://github.com/duduri97/spatial-openapi-sdk/actions/runs/51262432118)(Intel Xeon).
 
+## 3D로 다시 보기
+
+[지도 뷰어에서 요청 하나하나를 재생](https://duduri97.github.io/spatial-map-viewer/?from=github#m=3d&r=pool)할 수 있습니다. 재생할 기록을 남기려고 두 번 더 쟀고, 위 표와 결론에는 넣지 않았습니다.
+
+| 연결 10개, 동네 타일 p95(ms) | `/tiles/v1` | `/tiles/v2` |
+| --- | --- | --- |
+| [3차](https://github.com/duduri97/spatial-openapi-sdk/actions/runs/51278326141) (AMD EPYC) | 834, 1,101 | 5.6, 5.9 |
+| [4차](https://github.com/duduri97/spatial-openapi-sdk/actions/runs/51279236467) (Intel Xeon) | **262**, 268 | **4.5**, 4.5 |
+
+화면에는 4차의 첫 번째 값이 나온다. 3차는 기록을 출력하다 뒷부분이 잘려 쓰지 못했다. 4차는 지금까지의 실행 가운데 기다림이 짧은 편이다.
+
 ## 한계
 
 - 앞 응답을 받아야 다음 요청을 보내므로, 느릴 때는 보낸 요청도 줄었다(800건 → 196~408건). 요청이 계속 밀려드는 실제 서비스에서는 더 나쁠 수 있다.

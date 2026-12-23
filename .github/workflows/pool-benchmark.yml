@@ -72,6 +72,13 @@ jobs:
           echo "out of memory: $(grep -c OutOfMemory api.log || true)" | tee -a result.txt
           { echo '```'; cat result.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
           printf '::notice title=pool-benchmark::%s\n' "$(sed 's/%/%25/g' result.txt | awk '{printf "%s%%0A", $0}')"
+      - name: Print one round for the replay on the 3D map
+        run: |
+          # kind (s: small, w: wide), at ms, total ms, wait ms, hold ms
+          for mode in v1 v2; do
+            awk -F, -v m=$mode '$1==m && $2==1 && $9=="true" {printf "%s,%.0f,%.1f,%.1f,%.1f\n", substr($3,1,1), $4, $5, $6, $7}' trace-10.csv > replay-$mode.csv
+            gzip -9c replay-$mode.csv | base64 -w0 | fold -w 3900 | awk -v m=$mode '{print "::notice title=replay-pool-" m "-" NR "::" $0}'; echo
+          done
       - uses: actions/upload-artifact@v6
         if: always()
         with:

@@ -11,7 +11,7 @@
 - **결과:** PostGIS 점 100만 건에서 넓은 화면 벡터 타일 `515ms → 2.7ms` ([조건과 전체 결과](POSTGIS_TILE_BENCHMARK.md)) · 메모리 DB 부하 시험 `11,182 TPS` (도형 8개 타일 기준) · 동시 캐시 미스 24건을 렌더 1회로 병합(테스트로 횟수 확인) · JaCoCo `87.1%` (JUnit `39` + PostGIS `5`)
 - **바로 보기:** [부하 테스트 리포트](LOAD_TEST_REPORT.md) · [Codespaces로 바로 실행](https://codespaces.new/duduri97/spatial-openapi-sdk) · [암호화·Blind Index 시뮬레이터](https://duduri97.github.io/tools/crypto-blind-index/?from=github)
 
-> **English TL;DR**: Java 21 / Spring Boot 4 spatial OpenAPI & OGC gateway featuring **PostGIS vector tiles (1M points, zoom-8 tile `515 ms -> 2.7 ms` with a pre-aggregated overview)** and a pure-Java MVT v2.1 encoder, WMS `Singleflight` stampede coalescing (`24 concurrent cold misses -> 1 render`, asserted in tests), unified `ID/PW · SSO · Email OTP` auth (`AES-256-GCM` + `HMAC-SHA256 Blind Index` + `PBKDF2`), temporary **Role Proxy delegation** (anti-chaining + 14d TTL) & **IPv4 CIDR access policy**, dynamic `CSP frame-ancestors` embed gateway, and **JaCoCo `87.9%` line coverage** (`>= 80%` CI gate).
+> **English TL;DR**: Java 21 / Spring Boot 4 spatial OpenAPI & OGC gateway featuring **PostGIS vector tiles (1M points, zoom-8 tile `515 ms -> 2.7 ms` with a pre-aggregated overview)** and a pure-Java MVT v2.1 encoder, WMS `Singleflight` stampede coalescing (`24 concurrent cold misses -> 1 render`, asserted in tests), unified `ID/PW · SSO · Email OTP` auth (`AES-256-GCM` + `HMAC-SHA256 Blind Index` + `PBKDF2`), temporary **Role Proxy delegation** (anti-chaining + 14d TTL) & **IPv4 CIDR access-policy evaluator** (not wired into the API key filter yet), dynamic `CSP frame-ancestors` embed gateway, and **JaCoCo `87.9%` line coverage** (`>= 80%` CI gate).
 
 ![관제 및 API 모니터링 콘솔 프리뷰](preview-v140-gateway.png)
 
@@ -97,7 +97,7 @@ sequenceDiagram
 | `POST` · `GET` | `/api/v1/files/stage` · `/{groupId}/commit` · `/exports/jobs` | 2단계 커밋 파일 원장(IDOR 방어) · 비동기 Export(`202`, 타인 `404` 격리) · 타임아웃 `confirmApplied` · 5-엔드포인트 화이트리스트 Playground |
 | `GET` · `PUT` · `POST` | `/api/v1/ops/policies` · `/errors/fingerprint` | 런타임 정책 핫스왑(30초 TTL + 범위 폴백) · PII/시크릿 자동 마스킹 오류 핑거프린터 |
 | `GET` | `/api/v1/portal/suggest` · `/categories` · `/featured-layers` | 실시간 레이어 자동완성 · Fail-Closed 분류별 집계 · 추천 레이어 미리보기 메타데이터 |
-| `POST` · `GET` | `/api/v1/governance/proxies` · `/access-policy/evaluate` | **한시 권한 위임(`RoleProxy`: 자기위임·재위임 차단, 최대 14일 자동만료·감사 회수)** · **IPv4 CIDR(차단 우선) + 업무시간 접근 정책 엔진** |
+| `POST` · `GET` | `/api/v1/governance/proxies` · `/access-policy/evaluate` | **한시 권한 위임(`RoleProxy`: 자기위임·재위임 차단, 최대 14일 자동만료·감사 회수)** · **IPv4 CIDR(차단 우선) + 업무시간 접근 정책 계산** (시험용 API, 키 인증 필터에는 아직 연결하지 않음) |
 | `Filter` | `GatewayTrustHeaderFilter` · `SecurityGuardrails` | 외부 `/internal/**` `403` 차단 · 단일 `X-Caller-Service` 검증 · SSRF/XXE/IDOR/`CWE-190`/`CWE-113`/CSV Formula/매직바이트 방어 (**JaCoCo Line `87.9%`**, `39/39` JUnit) |
 
 ## HTTP 부하 테스트 실측 요약 ([상세 리포트](LOAD_TEST_REPORT.md))

@@ -2,9 +2,21 @@
 
 [![CI](https://github.com/duduri97/spatial-openapi-sdk/actions/workflows/ci.yml/badge.svg)](https://github.com/duduri97/spatial-openapi-sdk/actions/workflows/ci.yml)
 
-지도 타일과 공간분석을 API로 내주는 게이트웨이입니다. API 키 발급·암호화·호출량 제한·권한까지 다뤘어요.
+지도 타일과 공간분석을 API로 내주는 게이트웨이입니다. API 키 발급과 호출량 제한, 사용 기록까지 다뤘어요.
 
 **[▶ Codespaces로 바로 실행](https://codespaces.new/duduri97/spatial-openapi-sdk)** · [PostGIS 측정 결과](docs/POSTGIS_TILE_BENCHMARK.md) · [메모리 DB 부하 시험](docs/LOAD_TEST_REPORT.md)
+
+## 구조
+
+```mermaid
+flowchart LR
+    A[API 요청] --> K[키 확인] --> L[호출량 제한] --> S[주변 검색 · 좌표 변환]
+    T[지도 타일 요청] --> Z{축척}
+    Z -->|넓은 화면| O[(요약 표)]
+    Z -->|좁은 화면| P[(점 데이터 + 공간 인덱스)]
+    O --> M[PostGIS가 타일 만들기]
+    P --> M
+```
 
 ## 숫자로 보면
 
@@ -23,8 +35,20 @@
 
 - 🗺️ 벡터 타일(MVT)·이미지 타일(WMS) 제공
 - 🔑 API 키는 원문 대신 SHA-256 해시만 저장, 이메일은 AES-256-GCM으로 암호화
-- 🚦 키별 호출량 제한과 IP 허용 목록
-- 📐 버퍼·교차 같은 공간분석 6종
+- 🚦 키마다 초당·하루 호출량 제한
+- 📐 버퍼·거리·교차 여부 같은 공간분석 6종
+
+## 이렇게 만든 이유
+
+- **키는 해시만 저장:** 발급할 때 한 번만 보여 주면 되니 원문을 둘 이유가 없습니다. DB가 새어 나가도 키는 알 수 없습니다.
+- **넓은 화면은 요약 표:** 실행계획을 보니 읽을 점이 너무 많은 것이 문제였습니다. 인덱스를 더하는 대신 읽을 양을 줄였습니다.
+- **같은 타일 요청은 합치기:** 캐시가 비었을 때 같은 그림을 여러 번 그리지 않게 합니다.
+
+## 한계
+
+- 요약 표는 서버를 처음 켤 때만 만듭니다. 데이터가 바뀌면 다시 만들어야 합니다.
+- 호출량과 요청 합치기는 서버 한 대의 메모리에서 셉니다. 여러 대로 늘리면 저장소를 함께 써야 합니다.
+- 측정은 점 데이터로만 했습니다. 건물 같은 다각형은 재지 않았습니다.
 
 ## 실행
 
@@ -39,4 +63,4 @@ docker compose up -d postgis
 
 설계와 API 상세는 [docs/DETAILS.md](docs/DETAILS.md)에 있습니다.
 
-`Java 21` · `Spring Boot` · `PostGIS` · `GeoServer` · MIT License
+`Java 21` · `Spring Boot` · `PostGIS` · MIT License

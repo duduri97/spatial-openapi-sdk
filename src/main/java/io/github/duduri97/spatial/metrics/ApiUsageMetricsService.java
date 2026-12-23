@@ -1,6 +1,7 @@
 package io.github.duduri97.spatial.metrics;
 
 import jakarta.annotation.PreDestroy;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -113,17 +114,12 @@ public class ApiUsageMetricsService {
             if (drained.isEmpty()) {
                 return;
             }
-            txTemplate.executeWithoutResult(status -> {
-                // Always in the same order, so two servers never wait for each other's rows.
-                for (RollupKey key : drained.keySet().stream().sorted(SAVE_ORDER).toList()) {
-                    Delta d = drained.get(key);
-                    if (repository.add(key.apiKey(), key.endpoint(), key.date(), d.requests(), d.errors(), d.latencyMs()) == 0) {
-                        ApiUsageRollup rollup = new ApiUsageRollup(key.apiKey(), key.endpoint(), key.date());
-                        rollup.addBatch(d.requests(), d.errors(), d.latencyMs());
-                        repository.save(rollup);
-                    }
-                }
-            });
+            try {
+                save(drained);
+            } catch (DataIntegrityViolationException ex) {
+                // Another server inserted the first row of the day at the same moment. Now it is there to add to.
+                save(drained);
+            }
         } catch (RuntimeException ex) {
             // Restore drained deltas back into memory so zero telemetry counts are lost on transient DB rollback
             drained.forEach((k, d) -> pendingDeltas.merge(k, d, Delta::plus));
@@ -131,6 +127,20 @@ public class ApiUsageMetricsService {
         } finally {
             flushLock.unlock();
         }
+    }
+
+    private void save(Map<RollupKey, Delta> drained) {
+        txTemplate.executeWithoutResult(status -> {
+            // Always in the same order, so two servers never wait for each other's rows.
+            for (RollupKey key : drained.keySet().stream().sorted(SAVE_ORDER).toList()) {
+                Delta d = drained.get(key);
+                if (repository.add(key.apiKey(), key.endpoint(), key.date(), d.requests(), d.errors(), d.latencyMs()) == 0) {
+                    ApiUsageRollup rollup = new ApiUsageRollup(key.apiKey(), key.endpoint(), key.date());
+                    rollup.addBatch(d.requests(), d.errors(), d.latencyMs());
+                    repository.save(rollup);
+                }
+            }
+        });
     }
 
     public MetricsSummary getSummary() {

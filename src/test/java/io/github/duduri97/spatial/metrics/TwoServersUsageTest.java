@@ -3,7 +3,6 @@ package io.github.duduri97.spatial.metrics;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.dao.DataAccessException;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.LocalDate;
@@ -29,6 +28,18 @@ class TwoServersUsageTest {
 
     @Test
     void losesNoCountWhenBothServersSaveAtTheSameTime() throws Exception {
+        assertThat(saveFromTwoServers(ROUNDS)).isEqualTo(2L * ROUNDS);
+    }
+
+    @Test
+    void bothMayMakeTheFirstRowOfTheDay() throws Exception {
+        for (int i = 0; i < 30; i++) {
+            assertThat(saveFromTwoServers(1)).isEqualTo(2);
+        }
+    }
+
+    /** Each server saves one call per round, both at the same moment. Answers the saved number of calls. */
+    private long saveFromTwoServers(int rounds) throws Exception {
         String key = "two-" + UUID.randomUUID().toString().substring(0, 8);
         CyclicBarrier together = new CyclicBarrier(2);
         List<Future<?>> servers = new ArrayList<>();
@@ -36,12 +47,11 @@ class TwoServersUsageTest {
             for (int s = 0; s < 2; s++) {
                 ApiUsageMetricsService server = new ApiUsageMetricsService(repository, txTemplate);
                 servers.add(threads.submit(() -> {
-                    for (int i = 0; i < ROUNDS; i++) {
+                    for (int i = 0; i < rounds; i++) {
                         server.recordAfterQuotaConsumed(key, "/openapi/v1/transform", 1, false);
                         together.await();
-                        saveOrKeepForLater(server);
+                        server.flushPending();
                     }
-                    server.flushPending();
                     return null;
                 }));
             }
@@ -49,15 +59,6 @@ class TwoServersUsageTest {
                 server.get();
             }
         }
-        assertThat(repository.sumDailyRequests(key, LocalDate.now())).isEqualTo(2L * ROUNDS);
-    }
-
-    /** Both may insert the first row of the day at once. The one refused keeps its counts for the next save. */
-    private static void saveOrKeepForLater(ApiUsageMetricsService server) {
-        try {
-            server.flushPending();
-        } catch (DataAccessException ex) {
-            // Kept in memory; the scheduler would try again two seconds later.
-        }
+        return repository.sumDailyRequests(key, LocalDate.now());
     }
 }

@@ -82,6 +82,7 @@ jobs:
             done
           } 2>&1 | tee result.txt
           echo "errors in the server log: $(grep -c ' ERROR ' api.log || true)" | tee -a result.txt
+          grep ' ERROR ' api.log | cut -c1-300 | head -3 | tee -a result.txt || true
           { echo '```'; cat result.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
           printf '::notice title=two-server-benchmark::%s\n' "$(sed 's/%/%25/g' result.txt | awk '{printf "%s%%0A", $0}')"
       - uses: actions/upload-artifact@v6

@@ -3,6 +3,8 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -16,6 +18,7 @@ import java.util.regex.Pattern;
 /**
  * Do two servers together keep the call limits of one API key? Requests go to the servers in turn.
  *   java loadtest/two-servers/TwoServerBenchmark.java limits "before, round 1" http://localhost:8080 http://localhost:8081
+ *   With -Dtrace=day.csv the day test also writes every request, to replay it later.
  *   java loadtest/two-servers/TwoServerBenchmark.java cost   "before, round 1" http://localhost:8080 http://localhost:8081
  *
  * limits: the servers run with the default 50 calls a second, 100 at once.
@@ -26,7 +29,8 @@ import java.util.regex.Pattern;
  */
 public class TwoServerBenchmark {
 
-    record Answer(int status, double ms) {}
+    /** `at` counts from the start of its test, in milliseconds. */
+    record Answer(double at, int server, int status, double ms) {}
 
     record Key(long id, String value) {}
 
@@ -59,6 +63,10 @@ public class TwoServerBenchmark {
     static void limit(String label, String name, int quota, int calls, int perSecond) throws Exception {
         Key key = newKey(quota);
         List<Answer> answers = askSteadily(key, calls, perSecond);
+        if (name.equals("day") && System.getProperty("trace") != null) {
+            Files.write(Path.of(System.getProperty("trace")), answers.stream().sorted((a, b) -> Double.compare(a.at(), b.at()))
+                    .map(a -> String.format(Locale.ROOT, "%.0f,%d,%d,%.1f", a.at(), a.server(), a.status(), a.ms())).toList());
+        }
         long allowed = answers.stream().filter(a -> a.status() == 200).count();
         long refused = answers.stream().filter(a -> a.status() == 429).count();
         Thread.sleep(6_000); // the servers save their usage every 2 seconds
@@ -83,8 +91,8 @@ public class TwoServerBenchmark {
                 if (early > 0) {
                     Thread.sleep(Duration.ofNanos(early));
                 }
-                String server = servers.get(i % servers.size());
-                people.submit(() -> answers.add(ask(server, key)));
+                int server = i % servers.size();
+                people.submit(() -> answers.add(ask(server, key, start)));
             }
         }
         return answers;
@@ -92,13 +100,13 @@ public class TwoServerBenchmark {
 
     static List<Answer> askNonStop(List<Key> keys, int seconds) {
         List<Answer> answers = Collections.synchronizedList(new ArrayList<>());
-        long end = System.nanoTime() + seconds * 1_000_000_000L;
+        long start = System.nanoTime(), end = start + seconds * 1_000_000_000L;
         AtomicInteger next = new AtomicInteger();
         try (var people = Executors.newFixedThreadPool(keys.size())) {
             for (Key key : keys) {
                 people.submit(() -> {
                     while (System.nanoTime() < end) {
-                        answers.add(ask(servers.get(next.getAndIncrement() % servers.size()), key));
+                        answers.add(ask(next.getAndIncrement() % servers.size(), key, start));
                     }
                 });
             }
@@ -106,18 +114,19 @@ public class TwoServerBenchmark {
         return answers;
     }
 
-    static Answer ask(String server, Key key) {
+    static Answer ask(int server, Key key, long start) {
         long sent = System.nanoTime();
+        double at = (sent - start) / 1e6;
         try {
-            HttpRequest request = HttpRequest.newBuilder(URI.create(server + "/openapi/v1/transform?x=126.978&y=37.5665"))
+            HttpRequest request = HttpRequest.newBuilder(URI.create(servers.get(server) + "/openapi/v1/transform?x=126.978&y=37.5665"))
                     .header("X-API-Key", key.value()).timeout(Duration.ofSeconds(20)).build();
             int status = CLIENT.send(request, HttpResponse.BodyHandlers.discarding()).statusCode();
-            return new Answer(status, (System.nanoTime() - sent) / 1e6);
+            return new Answer(at, server, status, (System.nanoTime() - sent) / 1e6);
         } catch (IOException ex) {
-            return new Answer(0, (System.nanoTime() - sent) / 1e6);
+            return new Answer(at, server, 0, (System.nanoTime() - sent) / 1e6);
         } catch (InterruptedException ex) {
             Thread.currentThread().interrupt();
-            return new Answer(0, 0);
+            return new Answer(at, server, 0, 0);
         }
     }
 

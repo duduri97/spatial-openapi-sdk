@@ -19,7 +19,8 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 @SpringBootTest(properties = {
         "spatial.server-timing.enabled=true",
         "spring.datasource.hikari.maximum-pool-size=1",
-        "spring.datasource.url=jdbc:h2:mem:timingdb;DB_CLOSE_DELAY=-1;MODE=PostgreSQL"
+        "spring.datasource.url=jdbc:h2:mem:timingdb;DB_CLOSE_DELAY=-1;MODE=PostgreSQL",
+        "spatial.ratelimit.store=memory"
 })
 @AutoConfigureMockMvc
 class ServerTimingTest {

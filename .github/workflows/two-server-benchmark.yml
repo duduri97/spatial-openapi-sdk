@@ -110,7 +110,6 @@ jobs:
     env:
       DB_HOST: 127.0.0.1
       DB_PASS: local-ci-only
-      POSTGIS_TEST: 'true'
     steps:
       - uses: actions/checkout@v6
       - uses: actions/setup-java@v5
@@ -119,7 +118,9 @@ jobs:
           java-version: '21'
           cache: maven
       - run: |
-          mvn -B test -Dspring.profiles.active=postgres > test.log 2>&1 && failed=0 || failed=1
-          tail -40 test.log
+          failed=0
+          mvn -B test -Dspring.profiles.active=postgres > test.log 2>&1 || failed=1
+          POSTGIS_TEST=true mvn -B test -Dtest=PostgisTileIntegrationTest,SharedCallLimitTest >> test.log 2>&1 || failed=1
+          grep -E '^\[(ERROR|INFO|WARNING)\]' test.log | tail -60
           printf '::notice title=tests::%s\n' "$(grep -E '^\[ERROR\]|^\[(INFO|WARNING)\] Tests run:.*[0-9]$' test.log | head -25 | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}')"
           exit $failed

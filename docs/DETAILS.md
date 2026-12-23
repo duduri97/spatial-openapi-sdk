@@ -8,7 +8,7 @@
 
 **공공 공간정보 OpenAPI 게이트웨이를 Java 21 · Spring Boot 4로 다시 설계한 저장소입니다.** API 키 인증·호출량 제한·벡터 타일·WMS 캐시·통합 인증을 회사 코드 없이 합성 데이터로 구현했습니다.
 
-- **결과:** PostGIS 점 100만 건에서 넓은 화면 벡터 타일 `515ms → 2.7ms` ([조건과 전체 결과](POSTGIS_TILE_BENCHMARK.md)) · 느린 요청이 연결 풀을 붙잡을 때의 대기 시간 측정 ([결과](CONNECTION_POOL_BENCHMARK.md)) · 메모리 DB 부하 시험 `11,182 TPS` (도형 8개 타일 기준) · 동시 캐시 미스 24건을 렌더 1회로 병합(테스트로 횟수 확인) · JaCoCo `87.1%` (JUnit `41` + PostGIS `5`)
+- **결과:** PostGIS 점 100만 건에서 넓은 화면 벡터 타일 `515ms → 2.7ms` ([조건과 전체 결과](POSTGIS_TILE_BENCHMARK.md)) · 느린 요청이 연결 풀을 붙잡을 때의 대기 시간 측정 ([결과](CONNECTION_POOL_BENCHMARK.md)) · 서버 두 대의 호출량 제한 `400건 → 200건`(하루 한도 200건, [결과](TWO_SERVER_LIMITS.md)) · 메모리 DB 부하 시험 `11,182 TPS` (도형 8개 타일 기준) · 동시 캐시 미스 24건을 렌더 1회로 병합(테스트로 횟수 확인) · JaCoCo `87.1%` (JUnit `43` + PostgreSQL·PostGIS `12`)
 - **바로 보기:** [부하 테스트 리포트](LOAD_TEST_REPORT.md) · [Codespaces로 바로 실행](https://codespaces.new/duduri97/spatial-openapi-sdk) · [암호화·Blind Index 시뮬레이터](https://duduri97.github.io/tools/crypto-blind-index/?from=github)
 
 > **English TL;DR**: Java 21 / Spring Boot 4 spatial OpenAPI & OGC gateway featuring **PostGIS vector tiles (1M points, zoom-8 tile `515 ms -> 2.7 ms` with a pre-aggregated overview)** and a pure-Java MVT v2.1 encoder, WMS `Singleflight` stampede coalescing (`24 concurrent cold misses -> 1 render`, asserted in tests), unified `ID/PW · SSO · Email OTP` auth (`AES-256-GCM` + `HMAC-SHA256 Blind Index` + `PBKDF2`), temporary **Role Proxy delegation** (anti-chaining + 14d TTL) & **IPv4 CIDR access-policy evaluator** (not wired into the API key filter yet), dynamic `CSP frame-ancestors` embed gateway, and **JaCoCo `87.9%` line coverage** (`>= 80%` CI gate).
@@ -98,7 +98,7 @@ sequenceDiagram
 | `GET` · `PUT` · `POST` | `/api/v1/ops/policies` · `/errors/fingerprint` | 런타임 정책 핫스왑(30초 TTL + 범위 폴백) · PII/시크릿 자동 마스킹 오류 핑거프린터 |
 | `GET` | `/api/v1/portal/suggest` · `/categories` · `/featured-layers` | 실시간 레이어 자동완성 · Fail-Closed 분류별 집계 · 추천 레이어 미리보기 메타데이터 |
 | `POST` · `GET` | `/api/v1/governance/proxies` · `/access-policy/evaluate` | **한시 권한 위임(`RoleProxy`: 자기위임·재위임 차단, 최대 14일 자동만료·감사 회수)** · **IPv4 CIDR(차단 우선) + 업무시간 접근 정책 계산** (시험용 API, 키 인증 필터에는 아직 연결하지 않음) |
-| `Filter` | `GatewayTrustHeaderFilter` · `SecurityGuardrails` | 외부 `/internal/**` `403` 차단 · 단일 `X-Caller-Service` 검증 · SSRF/XXE/IDOR/`CWE-190`/`CWE-113`/CSV Formula/매직바이트 방어 (**JaCoCo Line `87.9%`**, `41/41` JUnit) |
+| `Filter` | `GatewayTrustHeaderFilter` · `SecurityGuardrails` | 외부 `/internal/**` `403` 차단 · 단일 `X-Caller-Service` 검증 · SSRF/XXE/IDOR/`CWE-190`/`CWE-113`/CSV Formula/매직바이트 방어 (**JaCoCo Line `87.9%`**, `43/43` JUnit) |
 
 ## HTTP 부하 테스트 실측 요약 ([상세 리포트](LOAD_TEST_REPORT.md))
 

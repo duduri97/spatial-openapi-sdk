@@ -15,6 +15,7 @@ import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.Callable;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 
@@ -57,6 +58,25 @@ class SharedCallLimitTest {
         int refilled = (int) ((System.nanoTime() - start) / 1_000_000_000L) + 1;
         assertThat(answers.get(Decision.ALLOWED)).isBetween(30, 30 + refilled);
         assertThat(answers).doesNotContainKey(Decision.DAILY_QUOTA_USED);
+    }
+
+    /** Found by the two server benchmark: 2 of these were refused although nothing was used up. */
+    @Test
+    void refusesNobodyWhenTheFirstCallsOfAKeyComeTogether() throws Exception {
+        List<PostgresCallLimiter> servers = List.of(server(1_000, 1_000), server(1_000, 1_000));
+        try (var threads = Executors.newFixedThreadPool(THREADS)) {
+            for (int k = 0; k < 100; k++) {
+                String newKey = "first-" + UUID.randomUUID();
+                List<Callable<Decision>> calls = new ArrayList<>();
+                for (int i = 0; i < THREADS; i++) {
+                    PostgresCallLimiter one = servers.get(i % 2);
+                    calls.add(() -> one.tryAcquire(newKey, 1_000));
+                }
+                for (Future<Decision> answer : threads.invokeAll(calls)) {
+                    assertThat(answer.get()).isEqualTo(Decision.ALLOWED);
+                }
+            }
+        }
     }
 
     @Test

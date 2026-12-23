@@ -50,6 +50,7 @@ public class TwoServerBenchmark {
                 own.add(newKey(MOST));
             }
             askNonStop(own, WARM_UP_SECONDS);
+            askNonStop(Collections.nCopies(PEOPLE, newKey(MOST)), WARM_UP_SECONDS);
             cost(label, "one key", Collections.nCopies(PEOPLE, one));
             cost(label, "own keys", own);
         }

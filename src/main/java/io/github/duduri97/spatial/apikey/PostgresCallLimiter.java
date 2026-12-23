@@ -55,8 +55,16 @@ public class PostgresCallLimiter implements CallLimiter {
             ON CONFLICT (api_key) DO NOTHING
             """;
 
-    private static final String DAY_IS_USED_UP =
-            "SELECT usage_date >= :today AND used >= :quota FROM api_call_limits WHERE api_key = :key";
+    /** ALLOWED here means that nothing stands in the way now, so it is worth trying again. */
+    private static final String WHY_NOT = """
+            SELECT CASE WHEN usage_date >= :today AND used >= :quota THEN 'DAILY_QUOTA_USED'
+                        WHEN %s < 1 THEN 'TOO_FAST'
+                        ELSE 'ALLOWED' END
+            FROM api_call_limits WHERE api_key = :key
+            """.formatted(TOKENS_NOW);
+
+    /** The first calls of a new key can meet while its row is being made. Then they try again. */
+    private static final int MAX_TRIES = 3;
 
     private final JdbcClient jdbc;
     private final TransactionTemplate transaction;
@@ -85,20 +93,25 @@ public class PostgresCallLimiter implements CallLimiter {
     @Override
     public Decision tryAcquire(String trackingKey, int dailyQuota) {
         LocalDate today = LocalDate.now();
-        if (take(trackingKey, dailyQuota, today)) {
-            return Decision.ALLOWED;
-        }
-        Optional<Boolean> dayUsedUp = jdbc.sql(DAY_IS_USED_UP)
-                .param("key", trackingKey).param("today", today).param("quota", dailyQuota)
-                .query(Boolean.class).optional();
-        if (dayUsedUp.isEmpty()) {
-            // The first call of this key. Another server may insert the row first; then this one counts on it.
-            jdbc.sql(FIRST_CALL).param("key", trackingKey).param("burst", burst).param("today", today).update();
+        for (int i = 0; i < MAX_TRIES; i++) {
             if (take(trackingKey, dailyQuota, today)) {
                 return Decision.ALLOWED;
             }
+            Optional<Decision> reason = whyNot(trackingKey, dailyQuota, today);
+            if (reason.isEmpty()) {
+                jdbc.sql(FIRST_CALL).param("key", trackingKey).param("burst", burst).param("today", today).update();
+            } else if (reason.get() != Decision.ALLOWED) {
+                return reason.get();
+            }
         }
-        return dayUsedUp.orElse(false) ? Decision.DAILY_QUOTA_USED : Decision.TOO_FAST;
+        return Decision.TOO_FAST;
+    }
+
+    private Optional<Decision> whyNot(String trackingKey, int dailyQuota, LocalDate today) {
+        return jdbc.sql(WHY_NOT)
+                .param("key", trackingKey).param("today", today).param("quota", dailyQuota)
+                .param("burst", burst).param("perSecond", perSecond)
+                .query(String.class).optional().map(Decision::valueOf);
     }
 
     private boolean take(String trackingKey, int dailyQuota, LocalDate today) {

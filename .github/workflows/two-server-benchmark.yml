@@ -118,4 +118,8 @@ jobs:
           distribution: temurin
           java-version: '21'
           cache: maven
-      - run: mvn -B test -Dspring.profiles.active=postgres
+      - run: |
+          mvn -B test -Dspring.profiles.active=postgres > test.log 2>&1 && failed=0 || failed=1
+          tail -40 test.log
+          printf '::notice title=tests::%s\n' "$(grep -E '^\[ERROR\]|^\[(INFO|WARNING)\] Tests run:.*[0-9]$' test.log | head -25 | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}')"
+          exit $failed

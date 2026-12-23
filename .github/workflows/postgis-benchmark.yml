@@ -1,0 +1,81 @@
+name: PostGIS tile benchmark
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ 'bench/**' ]
+
+permissions:
+  contents: read
+
+# bash with pipefail: a failing psql must not hide behind tee
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  benchmark:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgis:
+        image: postgis/postgis:16-3.4
+        env:
+          POSTGRES_DB: spatialdb
+          POSTGRES_USER: spatial
+          POSTGRES_PASSWORD: local-ci-only
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U spatial -d spatialdb"
+          --health-interval 3s --health-timeout 3s --health-retries 20
+    env:
+      DB_HOST: 127.0.0.1
+      DB_PASS: local-ci-only
+      PGHOST: 127.0.0.1
+      PGUSER: spatial
+      PGDATABASE: spatialdb
+      PGPASSWORD: local-ci-only
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+      - name: Test the PostGIS tiles
+        env:
+          POSTGIS_TEST: 'true'
+        run: |
+          mvn -B test -Dtest=PostgisTileIntegrationTest > test.log 2>&1 || { grep -E "ERROR|FAIL|expected|Caused" test.log | head -40 > short.log; cat test.log | tail -150; printf '::error title=postgis-test::%s\n' "$(sed 's/%/%25/g' short.log | awk '{printf "%s%%0A", $0}')"; exit 1; }
+          printf '::notice title=postgis-test::%s\n' "$(grep -E 'Tests run' test.log | tail -1)"
+      - name: Start the API
+        run: |
+          mvn -B -q package -DskipTests
+          java -Xmx2g -jar target/spatial-openapi-sdk-*.jar --spring.profiles.active=postgis > api.log 2>&1 &
+          for i in $(seq 60); do curl -sf -o /dev/null http://localhost:8080/tiles/v2/14/13970/6344.mvt && exit 0; sleep 1; done
+          tail -50 api.log; exit 1
+      - name: Load 1,000,000 points
+        run: psql -X -f loadtest/postgis/seed.sql | tee seed.log
+      - name: Measure
+        run: |
+          {
+            echo "### machine"
+            echo "$(nproc) vCPU, $(free -g | awk '/Mem/{print $2}') GB, $(lscpu | sed -n 's/^Model name: *//p')"
+            psql -X -At -c "SELECT split_part(version(), ' (', 1) || ' / PostGIS ' || postgis_lib_version() || ' / shared_buffers ' || current_setting('shared_buffers')"
+            psql -X -q -f loadtest/postgis/plans.sql
+            psql -X -q -c "\copy (SELECT z, x, y FROM bench_tiles ORDER BY z, draw) TO 'tiles.csv' CSV"
+            java loadtest/postgis/TileBenchmark.java http://localhost:8080 tiles.csv
+          } 2>&1 | tee result.txt
+          grep -c OutOfMemory api.log || true
+          { echo '```'; cat result.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          printf '::notice title=postgis-benchmark::%s\n' "$(sed 's/%/%25/g' result.txt | awk '{printf "%s%%0A", $0}')"
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: postgis-benchmark
+          path: |
+            result.txt
+            seed.log
+            tiles.csv
+            api.log

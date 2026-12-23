@@ -189,7 +189,7 @@ public class MvtVectorTileController {
         return new TileBuildResult(payload, pointFeatures.size() + lineFeatures.size());
     }
 
-    private static void validateTileCoords(int z, int x, int y) {
+    static void validateTileCoords(int z, int x, int y) {
         if (z < 0 || z > 20) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Zoom z must be in [0, 20]");
         }

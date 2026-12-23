@@ -11,7 +11,7 @@ jobs:
     runs-on: ubuntu-latest
     services:
       postgres:
-        image: postgres:16-alpine
+        image: postgis/postgis:16-3.4
         env:
           POSTGRES_DB: spatialdb
           POSTGRES_USER: spatial
@@ -38,6 +38,12 @@ jobs:
           DB_USER: spatial
           DB_PASS: local-ci-only
         run: mvn -B test -Dspring.profiles.active=postgres
+      - name: Test the PostGIS vector tiles
+        env:
+          POSTGIS_TEST: 'true'
+          DB_HOST: 127.0.0.1
+          DB_PASS: local-ci-only
+        run: mvn -B test -Dtest=PostgisTileIntegrationTest
       - name: Upload JaCoCo report
         uses: actions/upload-artifact@v6
         with:

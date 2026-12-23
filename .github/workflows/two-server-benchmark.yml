@@ -89,7 +89,7 @@ jobs:
         run: |
           # at ms, server, status, total ms
           for version in before after; do
-            gzip -9c day-$version.csv | base64 -w0 | fold -w 12000 | awk -v m=$version '{print "::notice title=replay-day-" m "-" NR "::" $0}'; echo
+            gzip -9c day-$version.csv | base64 -w0 | fold -w 3900 | awk -v m=$version '{print "::notice title=replay-day-" m "-" NR "::" $0}'; echo
           done
       - uses: actions/upload-artifact@v6
         if: always()

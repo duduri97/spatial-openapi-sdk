@@ -77,7 +77,7 @@ jobs:
           # kind (s: small, w: wide), at ms, total ms, wait ms, hold ms
           for mode in v1 v2; do
             awk -F, -v m=$mode '$1==m && $2==1 && $9=="true" {printf "%s,%.0f,%.1f,%.1f,%.1f\n", substr($3,1,1), $4, $5, $6, $7}' trace-10.csv > replay-$mode.csv
-            echo "::notice title=replay-pool-$mode::$(gzip -9c replay-$mode.csv | base64 -w0)"
+            gzip -9c replay-$mode.csv | base64 -w0 | fold -w 12000 | awk -v m=$mode '{print "::notice title=replay-pool-" m "-" NR "::" $0}'; echo
           done
       - uses: actions/upload-artifact@v6
         if: always()

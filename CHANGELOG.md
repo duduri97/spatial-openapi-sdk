@@ -2,6 +2,15 @@
 
 All notable changes to `spatial-openapi-sdk` will be documented in this file.
 
+## [Unreleased]
+
+### Added
+- **PostGIS vector tiles** at `GET /tiles/v2/{z}/{x}/{y}.mvt` (profile `postgis`): GiST lookup and `ST_AsMVT` from zoom 13, a pre-aggregated overview table up to zoom 12.
+- Reproducible benchmark on 1,000,000 synthetic points ([results](docs/POSTGIS_TILE_BENCHMARK.md)), run by the `PostGIS tile benchmark` workflow.
+
+### Fixed
+- Docs: API keys are stored as SHA-256 hashes, not encrypted. Request coalescing is asserted for 24 callers, not 32.
+
 ## [2.0.0] - 2026-12-03
 
 ### Added

@@ -3,15 +3,15 @@
 # spatial-openapi-sdk (`v2.6.0`)
 
 [![CI](https://github.com/duduri97/spatial-openapi-sdk/actions/workflows/ci.yml/badge.svg)](https://github.com/duduri97/spatial-openapi-sdk/actions/workflows/ci.yml)
-[![JUnit 39/39 + JaCoCo 87.9%](https://img.shields.io/badge/Coverage-JaCoCo_87.9%25_(39%2F39_JUnit)-10b981)](https://github.com/duduri97/spatial-openapi-sdk/actions)
+[![JaCoCo 87.1%](https://img.shields.io/badge/Coverage-JaCoCo_87.1%25-10b981)](https://github.com/duduri97/spatial-openapi-sdk/actions)
 [![Open in GitHub Codespaces](https://img.shields.io/badge/Codespaces-1--Click_Run-0ea5e9?logo=github)](https://codespaces.new/duduri97/spatial-openapi-sdk)
 
 **공공 공간정보 OpenAPI 게이트웨이를 Java 21 · Spring Boot 4로 다시 설계한 저장소입니다.** API 키 인증·호출량 제한·벡터 타일·WMS 캐시·통합 인증을 회사 코드 없이 합성 데이터로 구현했습니다.
 
-- **결과:** MVT 벡터 타일 `11,182 TPS` (메모리 DB, 도형 8개 타일 기준 · p95 `11.55ms`, WMS 대비 대역폭 `-96.5%`) · 동시 캐시 미스 24건을 렌더 1회로 병합(테스트로 횟수 확인) · JaCoCo `87.9%` (JUnit `39/39`)
+- **결과:** PostGIS 점 100만 건에서 넓은 화면 벡터 타일 `515ms → 2.7ms` ([조건과 전체 결과](POSTGIS_TILE_BENCHMARK.md)) · 메모리 DB 부하 시험 `11,182 TPS` (도형 8개 타일 기준) · 동시 캐시 미스 24건을 렌더 1회로 병합(테스트로 횟수 확인) · JaCoCo `87.1%` (JUnit `39` + PostGIS `5`)
 - **바로 보기:** [부하 테스트 리포트](LOAD_TEST_REPORT.md) · [Codespaces로 바로 실행](https://codespaces.new/duduri97/spatial-openapi-sdk) · [암호화·Blind Index 시뮬레이터](https://duduri97.github.io/tools/crypto-blind-index/?from=github)
 
-> **English TL;DR**: Java 21 / Spring Boot 4 spatial OpenAPI & OGC gateway featuring pure-Java **MVT v2.1 vector tiles (`11,182.5 TPS`, `p95 11.55ms`, `-96.5%` bandwidth vs WMS)**, WMS `Singleflight` stampede coalescing (`24 concurrent cold misses -> 1 render`, asserted in tests), unified `ID/PW · SSO · Email OTP` auth (`AES-256-GCM` + `HMAC-SHA256 Blind Index` + `PBKDF2`), temporary **Role Proxy delegation** (anti-chaining + 14d TTL) & **IPv4 CIDR access policy**, dynamic `CSP frame-ancestors` embed gateway, and **JaCoCo `87.9%` line coverage** (`>= 80%` CI gate).
+> **English TL;DR**: Java 21 / Spring Boot 4 spatial OpenAPI & OGC gateway featuring **PostGIS vector tiles (1M points, zoom-8 tile `515 ms -> 2.7 ms` with a pre-aggregated overview)** and a pure-Java MVT v2.1 encoder, WMS `Singleflight` stampede coalescing (`24 concurrent cold misses -> 1 render`, asserted in tests), unified `ID/PW · SSO · Email OTP` auth (`AES-256-GCM` + `HMAC-SHA256 Blind Index` + `PBKDF2`), temporary **Role Proxy delegation** (anti-chaining + 14d TTL) & **IPv4 CIDR access policy**, dynamic `CSP frame-ancestors` embed gateway, and **JaCoCo `87.9%` line coverage** (`>= 80%` CI gate).
 
 ![관제 및 API 모니터링 콘솔 프리뷰](preview-v140-gateway.png)
 
@@ -48,14 +48,14 @@ flowchart LR
 
 ```mermaid
 sequenceDiagram
-    participant C as "32 Concurrent Clients"
+    participant C as "24 Concurrent Clients"
     participant SF as "WmsTileCacheService (Singleflight)"
     participant R as "WMS Renderer / Upstream"
     C->>SF: "GET /geoserver/spatial/wms (Cold Tile Key K)"
-    Note over SF: "1st thread creates CompletableFuture in inFlight map;\n31 threads await the exact same future"
-    SF->>R: "1 Upstream Render Call (instead of 32)"
+    Note over SF: "1st thread creates CompletableFuture in inFlight map;\n23 threads await the exact same future"
+    SF->>R: "1 Upstream Render Call (instead of 24)"
     R-->>SF: "PNG Bytes + ETag (Epoch)"
-    SF-->>C: "All 32 clients receive identical tile (3.2ms p50-p99 spread)"
+    SF-->>C: "All 24 clients receive the identical tile"
 ```
 
 ## 빠른 실행

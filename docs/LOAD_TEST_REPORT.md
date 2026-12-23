@@ -2,6 +2,8 @@
 
 Reproducible HTTP concurrency benchmark against `spatial-openapi-sdk` (`Spring Boot 4.2`, `Java 21`, embedded Tomcat + H2 in-memory profile on local loopback).
 
+> The vector tile in this report holds 8 features and comes from an in-memory database. For PostGIS with 1,000,000 points see [POSTGIS_TILE_BENCHMARK.md](POSTGIS_TILE_BENCHMARK.md).
+
 ## How to Reproduce
 
 1. Start the server:

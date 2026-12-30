@@ -1,0 +1,128 @@
+name: Shape analysis benchmark
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ 'bench-analysis/**' ]
+    paths-ignore: [ '**.md' ]
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  DB_HOST: 127.0.0.1
+  DB_PASS: local-ci-only
+  PGHOST: 127.0.0.1
+  PGUSER: spatial
+  PGDATABASE: spatialdb
+  PGPASSWORD: local-ci-only
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: h2
+            args: ''
+          - name: postgres
+            args: -Dspring.profiles.active=postgres
+          - name: postgis
+            args: -Dtest=PostgisTileIntegrationTest,PostgisFeatureQueryTest,PostgisShapeAnalysisTest,SharedCallLimitTest
+            postgis: 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      postgis: &postgis
+        image: postgis/postgis:16-3.4
+        env:
+          POSTGRES_DB: spatialdb
+          POSTGRES_USER: spatial
+          POSTGRES_PASSWORD: local-ci-only
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U spatial -d spatialdb"
+          --health-interval 3s --health-timeout 3s --health-retries 20
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+      - name: Test
+        env:
+          POSTGIS_TEST: ${{ matrix.postgis }}
+        run: |
+          mvn -B test ${{ matrix.args }} > test.log 2>&1 && failed=0 || failed=1
+          if [ $failed = 1 ]; then
+            printf '::error title=test-${{ matrix.name }}::%s\n' "$(grep -E 'ERROR|expected|Expecting|Caused' test.log | head -40 | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}')"
+            tail -150 test.log
+          fi
+          printf '::notice title=test-${{ matrix.name }}::%s\n' "$(grep -E 'Tests run' test.log | tail -1)"
+          exit $failed
+
+  benchmark:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgis: *postgis
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+      - name: Build
+        run: mvn -B -q package -DskipTests && cp target/spatial-openapi-sdk-*.jar app.jar
+      - name: Start one server for each way of searching
+        run: |
+          # One after the other: each creates tables. Reading more rows and waiting longer than the defaults, to see how long it takes.
+          for v in box:8081 whole:8082 pieces:8083; do
+            java -Xmx2g -jar app.jar --server.port=${v#*:} --spring.profiles.active=postgis --spatial.analysis.within=${v%:*} \
+              --spatial.analysis.max-rows-read=2000000 --spatial.analysis.query-timeout-seconds=60 \
+              --spatial.ratelimit.permits-per-second=100000 --spatial.ratelimit.burst-capacity=100000 > ${v%:*}.log 2>&1 &
+            for i in $(seq 60); do curl -sf -o /dev/null http://localhost:${v#*:}/tiles/v2/14/13970/6344.mvt && break; sleep 1; done
+          done
+          id=$(curl -sf -H 'Content-Type: application/json' -d '{"applicationName":"benchmark","ownerName":"benchmark","dailyQuota":100000}' http://localhost:8081/api/v1/keys/apply | tee key.json | jq -r .id)
+          curl -sf -o /dev/null -X POST http://localhost:8081/api/v1/keys/$id/approve
+          jq -r .keyValue key.json > key.txt; rm key.json
+      - name: Load 1,000,000 points
+        run: psql -X -f loadtest/postgis/seed.sql > seed.log
+      - name: Measure
+        timeout-minutes: 8
+        run: |
+          {
+            echo "### machine"
+            echo "$(nproc) vCPU, $(free -g | awk '/Mem/{print $2}') GB, $(lscpu | sed -n 's/^Model name: *//p')"
+            echo "### one user"
+            java loadtest/analysis/WithinBenchmark.java "$(cat key.txt)" box=http://localhost:8081 whole=http://localhost:8082 pieces=http://localhost:8083
+          } 2>&1 | tee result.txt
+          psql -X -c "SET statement_timeout = '60s'" -f loadtest/analysis/plans.sql 2>&1 | tee plans.txt
+      - name: Publish
+        if: always()
+        run: |
+          touch result.txt plans.txt
+          { echo '```'; cat result.txt plans.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          # A notice holds about 4 KB, so the text goes out in pieces.
+          for f in result plans; do
+            cut -c1-220 $f.txt | split -C 3000 -d - $f-part-
+            for part in $f-part-*; do
+              printf "::notice title=shapes-$part::%s\n" "$(sed 's/%/%25/g' $part | awk '{printf "%s%%0A", $0}')"
+            done
+          done
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: shape-benchmark
+          path: |
+            result.txt
+            plans.txt
+            seed.log
+            *.log

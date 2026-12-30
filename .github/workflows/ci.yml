@@ -38,12 +38,12 @@ jobs:
           DB_USER: spatial
           DB_PASS: local-ci-only
         run: mvn -B test -Dspring.profiles.active=postgres
-      - name: Test PostGIS tiles and queries, and the shared call limits
+      - name: Test PostGIS tiles, queries and shape analysis, and the shared call limits
         env:
           POSTGIS_TEST: 'true'
           DB_HOST: 127.0.0.1
           DB_PASS: local-ci-only
-        run: mvn -B test -Dtest=PostgisTileIntegrationTest,PostgisFeatureQueryTest,SharedCallLimitTest
+        run: mvn -B test -Dtest=PostgisTileIntegrationTest,PostgisFeatureQueryTest,PostgisShapeAnalysisTest,SharedCallLimitTest
       - name: Upload JaCoCo report
         uses: actions/upload-artifact@v6
         with:

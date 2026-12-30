@@ -1,0 +1,98 @@
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+/**
+ * How many of a million points are inside this polygon? The same question to servers that search in different ways,
+ * on the same database, taking turns.
+ *   java loadtest/analysis/WithinBenchmark.java <API key> box=http://localhost:8081 whole=http://localhost:8082 ...
+ * One user asks for up to SECONDS or MOST times per round. The first round does not count.
+ */
+public class WithinBenchmark {
+
+    static final int ROUNDS = 3, MOST = 100;
+    static final double SECONDS = 2;
+    static final Pattern MATCHED = Pattern.compile("\"matched\":(\\d+)");
+    static final HttpClient CLIENT = HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1).build();
+
+    static class Result {
+        final List<Double> ms = new ArrayList<>();
+        String matched = "-";
+        int failed;
+    }
+
+    public static void main(String[] args) throws Exception {
+        // Shapes made from formulas, no real boundary. plans.sql makes the same ones.
+        Map<String, String> shapes = new LinkedHashMap<>();
+        shapes.put("town, 4 corners", "[126.98,37.53],[127.02,37.53],[127.02,37.57],[126.98,37.57],[126.98,37.53]");
+        shapes.put("city, 500 corners", jagged(127.0, 37.55, 0.12, 500));
+        shapes.put("wide, 5,000 corners", jagged(127.0, 37.4, 0.38, 5_000));
+        shapes.put("wide, 50 corners", jagged(127.0, 37.4, 0.38, 50));
+        shapes.put("thin diagonal, 4 corners", "[126.60,37.00],[126.62,37.00],[127.50,37.80],[127.48,37.80],[126.60,37.00]");
+        shapes.put("sea, 500 corners", jagged(124.5, 36.4, 0.12, 500));
+
+        System.out.println("area | search | asked | points inside | p50 ms | p95 ms | p50 ms in the warm-up | failed");
+        for (var shape : shapes.entrySet()) {
+            String body = "{\"geometry\":{\"type\":\"Polygon\",\"coordinates\":[[" + shape.getValue() + "]]}}";
+            Result[] results = new Result[args.length - 1], warmUp = new Result[args.length - 1];
+            for (int i = 0; i < results.length; i++) {
+                results[i] = new Result();
+                warmUp[i] = new Result();
+            }
+            for (int round = 0; round <= ROUNDS; round++) {
+                for (int turn = 0; turn < results.length; turn++) {
+                    int i = (round + turn) % results.length;
+                    ask(args[i + 1].split("=", 2)[1], args[0], body, (round == 0 ? warmUp : results)[i]);
+                }
+            }
+            for (int i = 0; i < results.length; i++) {
+                Result r = results[i];
+                System.out.printf(Locale.ROOT, "%s | %s | %d | %s | %.2f | %.2f | %.2f | %d%n", shape.getKey(), args[i + 1].split("=")[0],
+                        r.ms.size(), r.matched, at(r, 0.5), at(r, 0.95), at(warmUp[i], 0.5), r.failed + warmUp[i].failed);
+            }
+        }
+    }
+
+    /** A circle with waves on it. Every ray from the middle crosses it once, so it never crosses itself. */
+    static String jagged(double lon, double lat, double radius, int corners) {
+        StringBuilder ring = new StringBuilder();
+        for (int i = 0; i <= corners; i++) {
+            double angle = 2 * Math.PI * (i % corners) / corners;
+            double r = radius * (1 + 0.1 * Math.sin(40 * angle) + 0.05 * Math.sin(97 * angle));
+            ring.append(i == 0 ? "[" : ",[").append(lon + r * Math.cos(angle)).append(',').append(lat + r * Math.sin(angle)).append(']');
+        }
+        return ring.toString();
+    }
+
+    static void ask(String server, String key, String body, Result into) throws Exception {
+        HttpRequest request = HttpRequest.newBuilder(URI.create(server + "/openapi/v1/analysis/features-within")).timeout(Duration.ofSeconds(60))
+                .header("X-API-Key", key).header("Content-Type", "application/json").POST(HttpRequest.BodyPublishers.ofString(body)).build();
+        long end = System.nanoTime() + (long) (SECONDS * 1e9);
+        for (int i = 0; i < MOST && (i == 0 || System.nanoTime() < end); i++) {
+            long start = System.nanoTime();
+            HttpResponse<String> response = CLIENT.send(request, HttpResponse.BodyHandlers.ofString());
+            if (response.statusCode() != 200) {
+                into.failed++;
+                into.matched = response.statusCode() + "";
+                continue;
+            }
+            into.ms.add((System.nanoTime() - start) / 1e6);
+            Matcher m = MATCHED.matcher(response.body());
+            into.matched = m.find() ? m.group(1) : "?";
+        }
+    }
+
+    static double at(Result r, double p) {
+        double[] sorted = r.ms.stream().mapToDouble(Double::doubleValue).sorted().toArray();
+        return sorted.length == 0 ? Double.NaN : sorted[Math.max(0, (int) Math.ceil(sorted.length * p) - 1)];
+    }
+}

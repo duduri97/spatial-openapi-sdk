@@ -29,10 +29,15 @@ public class FeatureBenchmark {
         List<Question> questions = new ArrayList<>(List.of(
                 same("list, no box", items),
                 same("list, half the country", items + "&bbox=126.5,35.5,128.5,37.5"),
+                new Question("list, half the country, next page", items + "&bbox=126.5,35.5,128.5,37.5&offset=50", items + "&bbox=126.5,35.5,128.5,37.5&after=" + args[3]),
                 same("list, a town", items + "&bbox=126.98,37.53,127.02,37.57"),
                 same("list, a few streets", items + "&bbox=127.700,36.900,127.704,36.904"),
                 same("list, nothing there (sea)", items + "&bbox=124.2,36.0,124.9,36.8"),
+                // Same SQL as the small boxes above. Does the database still use a plan made for small ones?
+                new Question("list, many small boxes, next page", items + "&bbox=127.700,36.900,127.704,36.904&offset=1", items + "&bbox=127.700,36.900,127.704,36.904&after=" + args[3]),
+                new Question("list, half the country again, next page", items + "&bbox=126.5,35.5,128.5,37.5&offset=50", items + "&bbox=126.5,35.5,128.5,37.5&after=" + args[3]),
                 new Question("list, page after row 900,000", items + "&offset=900000", items + "&after=" + args[3])));
+        questions.add(same("nearby, busy, 50000 m, one layer", "/openapi/v1/features/nearby?lon=127.0&lat=37.55&radiusMeters=50000&layer=FACILITY"));
         for (String place : List.of("busy 127.0 37.55", "quiet 127.7 36.9")) {
             String[] p = place.split(" ");
             for (int radius : List.of(500, 3000, 50000)) {
@@ -40,17 +45,17 @@ public class FeatureBenchmark {
             }
         }
 
-        System.out.println("question | version | asked | rows in answer | KB | p50 ms | p95 ms | failed");
+        System.out.println("question | version | asked | rows in answer | KB | p50 ms | p95 ms | p50 ms in the warm-up | failed");
         for (Question q : questions) {
-            Result[] results = {new Result(), new Result()};
+            Result[] results = {new Result(), new Result()}, warmUp = {new Result(), new Result()};
             for (int round = 0; round <= ROUNDS; round++) {
                 for (int turn = 0; turn < 2; turn++) {
                     int version = (round + turn) % 2;
-                    ask(args[version] + (version == 0 ? q.oldPath() : q.newPath()), args[2], round == 0 ? new Result() : results[version]);
+                    ask(args[version] + (version == 0 ? q.oldPath() : q.newPath()), args[2], (round == 0 ? warmUp : results)[version]);
                 }
             }
-            print(q.name(), "old", results[0]);
-            print(q.name(), "new", results[1]);
+            print(q.name(), "old", results[0], warmUp[0]);
+            print(q.name(), "new", results[1], warmUp[1]);
         }
     }
 
@@ -84,10 +89,11 @@ public class FeatureBenchmark {
         }
     }
 
-    static void print(String question, String version, Result r) {
+    static void print(String question, String version, Result r, Result warmUp) {
         double[] v = r.ms.stream().mapToDouble(Double::doubleValue).sorted().toArray();
-        System.out.printf(Locale.ROOT, "%s | %s | %d | %s | %.1f | %.2f | %.2f | %d%n",
-                question, version, v.length, r.rows, r.bytes / 1024.0, at(v, 0.5), at(v, 0.95), r.failed);
+        System.out.printf(Locale.ROOT, "%s | %s | %d | %s | %.1f | %.2f | %.2f | %.2f | %d%n",
+                question, version, v.length, r.rows, r.bytes / 1024.0, at(v, 0.5), at(v, 0.95),
+                at(warmUp.ms.stream().mapToDouble(Double::doubleValue).sorted().toArray(), 0.5), r.failed + warmUp.failed);
     }
 
     static double at(double[] sorted, double p) {

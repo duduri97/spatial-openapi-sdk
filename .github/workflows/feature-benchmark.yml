@@ -117,7 +117,7 @@ jobs:
             echo "### export"
             for heap in 512m 2g; do for v in old new; do bash loadtest/feature/export.sh $v $v.jar $heap "$key"; done; done
           } 2>&1 | tee result.txt
-          { echo "### building the indexes"; grep -A1 'CREATE INDEX' seed.log; } | tee -a result.txt
+          { echo "### building the indexes"; grep -A1 'CREATE INDEX' seed.log | paste -d' ' - -; } | tee -a result.txt
           psql -X -f loadtest/feature/plans.sql 2>&1 | tee plans.txt
           { echo '```'; cat result.txt plans.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
           # A notice holds about 4 KB, so the text goes out in pieces.

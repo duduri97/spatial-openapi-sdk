@@ -3,7 +3,7 @@
 \set ON_ERROR_STOP on
 SET max_parallel_workers_per_gather = 0;
 DELETE FROM spatial_features;
-DROP INDEX IF EXISTS idx_spatial_geom, idx_spatial_geog, idx_spatial_bbox, idx_spatial_layer;
+DROP INDEX IF EXISTS idx_spatial_geom, idx_spatial_geog, idx_spatial_bbox, idx_spatial_layer, idx_spatial_layer_id;
 SELECT setseed(0.42);
 
 CREATE TEMP TABLE town AS
@@ -28,7 +28,7 @@ FROM dice LEFT JOIN town t ON a < 0.6 AND b >= t.lo AND b < t.hi
 ORDER BY i;
 
 \timing on
-CREATE INDEX idx_spatial_layer ON spatial_features (layer_code);
+CREATE INDEX idx_spatial_layer_id ON spatial_features (layer_code, id);
 CREATE INDEX idx_spatial_bbox ON spatial_features (longitude, latitude);
 CREATE INDEX idx_spatial_geom ON spatial_features USING gist (geom);
 CREATE INDEX idx_spatial_geog ON spatial_features USING gist (geography(ST_SetSRID(ST_MakePoint(longitude, latitude), 4326)));

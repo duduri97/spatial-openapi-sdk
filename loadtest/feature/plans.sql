@@ -16,8 +16,21 @@ SELECT * FROM spatial_features f WHERE :town AND f.id > 0 ORDER BY f.id LIMIT 51
 :ask SELECT * FROM spatial_features f WHERE :town AND f.id > 0 ORDER BY f.id LIMIT 51;
 \echo '### list: sea'
 :ask SELECT * FROM spatial_features f WHERE :sea AND f.id > 0 ORDER BY f.id LIMIT 51;
-\echo '### nearby: 50 km around a busy place, 101 rows'
+\echo '### nearby: 101 rows around a busy place, radius checked afterwards (used without a layer)'
+SELECT * FROM spatial_features f ORDER BY :p <-> :here LIMIT 101 \g /dev/null
+:ask SELECT * FROM spatial_features f ORDER BY :p <-> :here LIMIT 101;
+\echo '### nearby: 101 rows around a busy place, ST_DWithin 50 km inside'
 SELECT * FROM spatial_features f WHERE ST_DWithin(:p, :here, 50000, false) ORDER BY :p <-> :here LIMIT 101 \g /dev/null
 :ask SELECT * FROM spatial_features f WHERE ST_DWithin(:p, :here, 50000, false) ORDER BY :p <-> :here LIMIT 101;
 \echo '### index sizes'
-SELECT relname || ' ' || pg_size_pretty(pg_relation_size(oid)) FROM pg_class WHERE relname IN ('spatial_features', 'spatial_features_pkey', 'idx_spatial_bbox', 'idx_spatial_geom', 'idx_spatial_geog') ORDER BY 1;
+SELECT relname || ' ' || pg_size_pretty(pg_relation_size(oid)) FROM pg_class WHERE relname IN ('spatial_features', 'spatial_features_pkey', 'idx_spatial_bbox', 'idx_spatial_geom', 'idx_spatial_geog', 'idx_spatial_layer_id') ORDER BY 1;
+\echo '### a layer imported last (10,000 rows): index on (layer_code, id), then on (layer_code) only'
+BEGIN;
+INSERT INTO spatial_features (layer_code, name, category, longitude, latitude, elevation)
+SELECT 'LATE', 'L-' || i, 'TEST', 126 + (i % 350) * 0.01, 34.5 + (i % 349) * 0.01, 1 FROM generate_series(1, 10000) i;
+ANALYZE spatial_features;
+:ask SELECT * FROM spatial_features f WHERE f.layer_code = 'LATE' AND f.id > 0 ORDER BY f.id LIMIT 51;
+DROP INDEX idx_spatial_layer_id;
+CREATE INDEX idx_spatial_layer ON spatial_features (layer_code);
+:ask SELECT * FROM spatial_features f WHERE f.layer_code = 'LATE' AND f.id > 0 ORDER BY f.id LIMIT 51;
+ROLLBACK;

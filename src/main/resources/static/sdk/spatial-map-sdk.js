@@ -1,7 +1,7 @@
 /**
  * SpatialMapSDK — Lightweight JavaScript SDK for Spatial OpenAPI
  * Supports CRS transformation (EPSG:4326 / 3857 / 5179 / 5186), GeoJSON layer queries,
- * published QA safety-zone layers, radius search, and 2D OpenLayers map mounting.
+ * published QA safety-zone layers, radius search, shape analysis, and 2D OpenLayers map mounting.
  */
 (function (global) {
   'use strict';
@@ -15,7 +15,7 @@
       }
     }
 
-    async _request(path, params = {}) {
+    async _request(path, params = {}, body) {
       const qs = new URLSearchParams();
       Object.entries(params).forEach(([k, v]) => {
         if (v !== undefined && v !== null && v !== '') {
@@ -24,7 +24,8 @@
       });
       const query = qs.toString() ? `?${qs.toString()}` : '';
       const res = await fetch(`${this.baseUrl}${path}${query}`, {
-        headers: { 'X-API-Key': this.apiKey }
+        headers: { 'X-API-Key': this.apiKey, ...(body && { 'Content-Type': 'application/json' }) },
+        ...(body && { method: 'POST', body: JSON.stringify(body) })
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
@@ -70,6 +71,25 @@
       return this._request('/openapi/v1/features/nearby', {
         lon, lat, radiusMeters, layer, limit
       });
+    }
+
+    /** Area, length, centroid and a point inside a GeoJSON geometry. */
+    measure(geometry) {
+      return this._request('/openapi/v1/analysis/measure', {}, { geometry });
+    }
+
+    buffer(geometry, distanceMeters) {
+      return this._request('/openapi/v1/analysis/buffer', {}, { geometry, distanceMeters });
+    }
+
+    /** What two GeoJSON geometries have in common, or how far they are apart. */
+    overlay(a, b) {
+      return this._request('/openapi/v1/analysis/overlay', {}, { a, b });
+    }
+
+    /** Features inside a polygon, edges included. */
+    findWithin(geometry, { layer, limit } = {}) {
+      return this._request('/openapi/v1/analysis/features-within', {}, { geometry, layer, limit });
     }
 
     /**

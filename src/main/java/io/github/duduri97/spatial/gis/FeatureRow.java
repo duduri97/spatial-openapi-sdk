@@ -17,6 +17,10 @@ public record FeatureRow(long id, String layerCode, String name, String category
                 rs.getDouble("longitude"), rs.getDouble("latitude"), rs.getDouble("elevation"), rs.getString("description"));
     }
 
+    public Map<String, Object> toGeoJson() {
+        return toGeoJson(longitude, latitude);
+    }
+
     /** The caller may add more properties. x and y are the position in the CRS of the answer. */
     Map<String, Object> toGeoJson(double x, double y) {
         Map<String, Object> properties = new LinkedHashMap<>();

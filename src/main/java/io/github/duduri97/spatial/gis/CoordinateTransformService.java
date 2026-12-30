@@ -120,6 +120,33 @@ public class CoordinateTransformService {
         return 2.0 * 6371000.0 * Math.atan2(Math.sqrt(a), Math.sqrt(1.0 - a));
     }
 
+    /**
+     * A flat plane in true metres around one point (transverse Mercator with scale 1 on its own meridian).
+     * Areas on it are off by about 0.0001% within 10 km of the point and 0.01% within 100 km.
+     */
+    public LocalPlane planeAt(double lon, double lat) {
+        validateLonLat(lon, lat);
+        return new LocalPlane(new TmSpec(1.0, Math.toRadians(lat), Math.toRadians(lon), 0.0, 0.0));
+    }
+
+    public final class LocalPlane {
+
+        private final TmSpec spec;
+
+        private LocalPlane(TmSpec spec) {
+            this.spec = spec;
+        }
+
+        /** Longitude and latitude to metres east and north of the point. */
+        public double[] toMeters(double lon, double lat) {
+            return wgs84ToTm(lon, lat, spec);
+        }
+
+        public double[] toLonLat(double x, double y) {
+            return tmToWgs84(x, y, spec);
+        }
+    }
+
     public String normalizeCrs(String crs) {
         if (crs == null) {
             throw new IllegalArgumentException("CRS must not be null");

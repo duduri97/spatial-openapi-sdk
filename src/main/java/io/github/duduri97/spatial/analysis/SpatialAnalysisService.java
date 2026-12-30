@@ -1,39 +1,45 @@
 package io.github.duduri97.spatial.analysis;
 
+import io.github.duduri97.spatial.analysis.ShapeCalculator.Measured;
+import org.locationtech.jts.geom.Coordinate;
+import org.locationtech.jts.geom.Envelope;
+import org.locationtech.jts.geom.Geometry;
+import org.locationtech.jts.geom.GeometryFactory;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.web.server.ResponseStatusException;
+import tools.jackson.databind.JsonNode;
 
 import java.time.Instant;
-import java.util.ArrayList;
+import java.util.ArrayDeque;
+import java.util.Deque;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
-import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.Semaphore;
-import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 
 /**
- * Clean-room Common Spatial Analysis Engine with:
- * - 6 geospatial operations (BUFFER, AREA_LENGTH, DISTANCE, BBOX_CLIP, INTERSECT_CHECK, CENTROID)
- * - Concurrency gate (max 2 active, max 20 queued) + P -> S/F execution ledger
- * - 1-hour snapshot cache with 30-second failure backoff for catalog summaries
+ * The first analysis API, for one or two positions instead of shapes: circles and boxes around them.
+ * Real shapes go to {@link ShapeAnalysisController}. The history here is a demonstration: it lives in memory and
+ * believes the name in X-Actor-Id.
  */
 @Service
 public class SpatialAnalysisService {
 
+    private static final GeometryFactory SHAPES = new GeometryFactory();
     private static final double EARTH_RADIUS_M = 6_371_008.8;
-    private static final int MAX_CONCURRENT = 2;
-    private static final int MAX_WAITING_QUEUE = 20;
+    private static final double DEFAULT_RADIUS_M = 250.0;
+    private static final int MAX_HISTORY = 1_000;
+    private static final int MAX_HISTORY_PER_OWNER = 20;
     private static final long CACHE_TTL_MS = 3_600_000L;
     private static final long FAILURE_BACKOFF_MS = 30_000L;
 
-    private final Semaphore execGate = new Semaphore(MAX_CONCURRENT, true);
-    private final AtomicInteger waitingCount = new AtomicInteger(0);
-    private final Map<String, AnalysisJobRecord> ledger = new ConcurrentHashMap<>();
+    private final AnalysisGate gate;
+    private final ShapeCalculator calculator;
+    /** Newest last. */
+    private final Deque<AnalysisJobRecord> history = new ArrayDeque<>();
 
     private record CatalogSnapshot(Map<String, Object> payload, long expiresAtMs) {
     }
@@ -47,7 +53,8 @@ public class SpatialAnalysisService {
             double lat1,
             Double lon2,
             Double lat2,
-            Double radiusMeters
+            Double radiusMeters,
+            JsonNode geometry
     ) {
     }
 
@@ -62,50 +69,45 @@ public class SpatialAnalysisService {
     ) {
     }
 
+    public SpatialAnalysisService(AnalysisGate gate, ShapeCalculator calculator) {
+        this.gate = gate;
+        this.calculator = calculator;
+    }
+
     public AnalysisJobRecord execute(String ownerId, AnalysisRequest req) {
         if (req == null || req.type() == null || req.type().isBlank()) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Analysis type is required");
         }
-        if (waitingCount.incrementAndGet() > MAX_WAITING_QUEUE) {
-            waitingCount.decrementAndGet();
-            throw new ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS, "Spatial analysis queue full (max 20)");
-        }
-
         String jobId = "anls-" + UUID.randomUUID().toString().substring(0, 8);
         String op = req.type().trim().toUpperCase(Locale.ROOT);
         Instant start = Instant.now();
-        ledger.put(jobId, new AnalysisJobRecord(jobId, ownerId, op, "PENDING", Map.of(), start, null));
-
-        boolean acquired = false;
         try {
-            execGate.acquire();
-            acquired = true;
-            Map<String, Object> out = computeOperation(op, req);
-            AnalysisJobRecord done = new AnalysisJobRecord(jobId, ownerId, op, "SUCCEEDED", out, start, Instant.now());
-            ledger.put(jobId, done);
-            return done;
-        } catch (InterruptedException ex) {
-            Thread.currentThread().interrupt();
-            AnalysisJobRecord failed = new AnalysisJobRecord(jobId, ownerId, op, "FAILED", Map.of("error", "Interrupted"), start, Instant.now());
-            ledger.put(jobId, failed);
-            throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "Analysis interrupted");
-        } catch (ResponseStatusException ex) {
-            ledger.put(jobId, new AnalysisJobRecord(jobId, ownerId, op, "FAILED", Map.of("error", ex.getReason()), start, Instant.now()));
+            Map<String, Object> out = gate.run(() -> computeOperation(op, req));
+            return remember(new AnalysisJobRecord(jobId, ownerId, op, "SUCCEEDED", out, start, Instant.now()));
+        } catch (ResponseStatusException | IllegalArgumentException ex) {
+            String reason = ex instanceof ResponseStatusException status ? status.getReason() : ex.getMessage();
+            remember(new AnalysisJobRecord(jobId, ownerId, op, "FAILED", Map.of("error", reason), start, Instant.now()));
             throw ex;
-        } finally {
-            if (acquired) {
-                execGate.release();
-            }
-            waitingCount.decrementAndGet();
         }
     }
 
+    private AnalysisJobRecord remember(AnalysisJobRecord job) {
+        synchronized (history) {
+            history.addLast(job);
+            if (history.stream().filter(r -> r.ownerId().equals(job.ownerId())).count() > MAX_HISTORY_PER_OWNER) {
+                history.remove(history.stream().filter(r -> r.ownerId().equals(job.ownerId())).findFirst().orElseThrow());
+            }
+            if (history.size() > MAX_HISTORY) {
+                history.removeFirst();
+            }
+        }
+        return job;
+    }
+
     public List<AnalysisJobRecord> historyForOwner(String ownerId) {
-        return ledger.values().stream()
-                .filter(r -> r.ownerId().equals(ownerId))
-                .sorted((a, b) -> b.createdAt().compareTo(a.createdAt()))
-                .limit(20)
-                .toList();
+        synchronized (history) {
+            return history.reversed().stream().filter(r -> r.ownerId().equals(ownerId)).toList();
+        }
     }
 
     public Map<String, Object> getCachedCatalogWithBackoff(boolean simulateUpstreamFailure) {
@@ -124,8 +126,8 @@ public class SpatialAnalysisService {
         Map<String, Object> fresh = Map.of(
                 "status", "OK",
                 "operations", List.of("BUFFER", "AREA_LENGTH", "DISTANCE", "BBOX_CLIP", "INTERSECT_CHECK", "CENTROID"),
-                "maxConcurrent", MAX_CONCURRENT,
-                "maxQueue", MAX_WAITING_QUEUE,
+                "maxConcurrent", AnalysisGate.MAX_CONCURRENT,
+                "maxQueue", AnalysisGate.MAX_WAITING_QUEUE,
                 "cachedAt", Instant.now().toString()
         );
         catalogCache.set(new CatalogSnapshot(fresh, now + CACHE_TTL_MS));
@@ -134,18 +136,29 @@ public class SpatialAnalysisService {
 
     private Map<String, Object> computeOperation(String op, AnalysisRequest req) {
         Map<String, Object> res = new LinkedHashMap<>();
-        double lon2 = req.lon2() != null ? req.lon2() : req.lon1() + 0.004;
-        double lat2 = req.lat2() != null ? req.lat2() : req.lat1() + 0.003;
-        double radius = req.radiusMeters() != null ? Math.max(10.0, Math.min(50_000.0, req.radiusMeters())) : 250.0;
+        if (req.geometry() != null) {
+            throw new IllegalArgumentException("This address takes positions only. Send shapes to /openapi/v1/analysis");
+        }
+        requirePosition(req.lon1(), req.lat1(), "lon1 and lat1");
+        if (!"BUFFER".equals(op)) {
+            requirePosition(req.lon2(), req.lat2(), "lon2 and lat2");
+        }
+        double lon2 = req.lon2() != null ? req.lon2() : 0;
+        double lat2 = req.lat2() != null ? req.lat2() : 0;
+        double radius = req.radiusMeters() != null ? req.radiusMeters() : DEFAULT_RADIUS_M;
+        if (!(radius >= 10 && radius <= 50_000)) {
+            throw new IllegalArgumentException("radiusMeters must be between 10 and 50000");
+        }
 
         switch (op) {
             case "BUFFER" -> {
-                List<List<Double>> ring = buildCirclePolygon(req.lon1(), req.lat1(), radius, 16);
+                Geometry circle = calculator.buffer(SHAPES.createPoint(new Coordinate(req.lon1(), req.lat1())), radius);
+                Measured measured = calculator.measureResult(circle);
                 res.put("radiusMeters", radius);
-                res.put("areaSqm", Math.round(Math.PI * radius * radius * 10.0) / 10.0);
-                res.put("perimeterMeters", Math.round(2 * Math.PI * radius * 10.0) / 10.0);
-                res.put("vertexCount", ring.size());
-                res.put("geojson", Map.of("type", "Polygon", "coordinates", List.of(ring)));
+                res.put("areaSqm", Math.round(measured.areaSqm() * 10.0) / 10.0);
+                res.put("perimeterMeters", Math.round(measured.lengthMeters() * 10.0) / 10.0);
+                res.put("vertexCount", circle.getNumPoints());
+                res.put("geojson", GeoJsonShapes.write(circle));
             }
             case "DISTANCE" -> {
                 double dist = haversineMeters(req.lon1(), req.lat1(), lon2, lat2);
@@ -153,12 +166,11 @@ public class SpatialAnalysisService {
                 res.put("distanceKm", Math.round((dist / 1000.0) * 1000.0) / 1000.0);
             }
             case "AREA_LENGTH" -> {
-                double dx = haversineMeters(req.lon1(), req.lat1(), lon2, req.lat1());
-                double dy = haversineMeters(req.lon1(), req.lat1(), req.lon1(), lat2);
-                res.put("widthMeters", Math.round(dx * 100.0) / 100.0);
-                res.put("heightMeters", Math.round(dy * 100.0) / 100.0);
-                res.put("areaSqm", Math.round(dx * dy * 10.0) / 10.0);
-                res.put("perimeterMeters", Math.round(2 * (dx + dy) * 100.0) / 100.0);
+                Measured box = calculator.measure(box(req.lon1(), req.lat1(), lon2, lat2));
+                res.put("widthMeters", Math.round(haversineMeters(req.lon1(), req.lat1(), lon2, req.lat1()) * 100.0) / 100.0);
+                res.put("heightMeters", Math.round(haversineMeters(req.lon1(), req.lat1(), req.lon1(), lat2) * 100.0) / 100.0);
+                res.put("areaSqm", Math.round(box.areaSqm() * 10.0) / 10.0);
+                res.put("perimeterMeters", Math.round(box.lengthMeters() * 100.0) / 100.0);
             }
             case "INTERSECT_CHECK" -> {
                 double dist = haversineMeters(req.lon1(), req.lat1(), lon2, lat2);
@@ -173,8 +185,7 @@ public class SpatialAnalysisService {
                 double minLat = Math.min(req.lat1(), lat2);
                 double maxLat = Math.max(req.lat1(), lat2);
                 res.put("bbox", List.of(minLon, minLat, maxLon, maxLat));
-                res.put("clippedAreaSqm", Math.round(haversineMeters(minLon, minLat, maxLon, minLat)
-                        * haversineMeters(minLon, minLat, minLon, maxLat) * 10.0) / 10.0);
+                res.put("clippedAreaSqm", Math.round(calculator.measure(box(minLon, minLat, maxLon, maxLat)).areaSqm() * 10.0) / 10.0);
             }
             case "CENTROID" -> {
                 res.put("centroidLon", Math.round(((req.lon1() + lon2) / 2.0) * 1_000_000.0) / 1_000_000.0);
@@ -185,19 +196,15 @@ public class SpatialAnalysisService {
         return res;
     }
 
-    private static List<List<Double>> buildCirclePolygon(double lon, double lat, double radiusM, int segments) {
-        List<List<Double>> ring = new ArrayList<>(segments + 1);
-        double latRad = Math.toRadians(lat);
-        double dLat = radiusM / 111_320.0;
-        double dLon = radiusM / (111_320.0 * Math.max(0.1, Math.cos(latRad)));
-        for (int i = 0; i <= segments; i++) {
-            double ang = (2.0 * Math.PI * i) / segments;
-            ring.add(List.of(
-                    Math.round((lon + dLon * Math.cos(ang)) * 1_000_000.0) / 1_000_000.0,
-                    Math.round((lat + dLat * Math.sin(ang)) * 1_000_000.0) / 1_000_000.0
-            ));
+    private static void requirePosition(Double lon, Double lat, String names) {
+        if (lon == null || lat == null || !(Math.abs(lon) <= 180 && Math.abs(lat) <= 85)) {
+            throw new IllegalArgumentException(names + " are needed: longitude -180 to 180, latitude -85 to 85");
         }
-        return ring;
+    }
+
+    /** With the same position twice this is a box without area, which is a fair answer here. */
+    private static Geometry box(double lon1, double lat1, double lon2, double lat2) {
+        return SHAPES.toGeometry(new Envelope(lon1, lon2, lat1, lat2));
     }
 
     private static double haversineMeters(double lon1, double lat1, double lon2, double lat2) {

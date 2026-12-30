@@ -76,6 +76,23 @@ public class OpenApiDocController {
                         queryParam("limit", "integer", false, "100")
                 ), null)));
 
+        Map<String, Object> zone = Map.of("type", "Polygon", "coordinates", List.of(List.of(
+                List.of(126.9745, 37.5665), List.of(126.9785, 37.5665), List.of(126.9785, 37.5692),
+                List.of(126.9745, 37.5692), List.of(126.9745, 37.5665))));
+        Map<String, Object> place = Map.of("type", "Point", "coordinates", List.of(126.9800, 37.5700));
+        paths.put("/openapi/v1/analysis/measure", Map.of("post", operation(
+                "Shape analysis", "Area, length, centroid and a point inside a GeoJSON shape", secured, List.of(),
+                jsonBodyExample(Map.of("geometry", zone)))));
+        paths.put("/openapi/v1/analysis/buffer", Map.of("post", operation(
+                "Shape analysis", "The shape and everything up to distanceMeters around it", secured, List.of(),
+                jsonBodyExample(Map.of("geometry", zone, "distanceMeters", 100)))));
+        paths.put("/openapi/v1/analysis/overlay", Map.of("post", operation(
+                "Shape analysis", "What two shapes have in common, or how far they are apart", secured, List.of(),
+                jsonBodyExample(Map.of("a", zone, "b", place)))));
+        paths.put("/openapi/v1/analysis/features-within", Map.of("post", operation(
+                "Shape analysis", "Count and list the features inside a polygon, edges included", secured, List.of(),
+                jsonBodyExample(Map.of("geometry", zone, "layer", "ALL", "limit", 100)))));
+
         paths.put("/openapi/ogc/collections", Map.of("get", operation(
                 "OGC API - Features", "List OGC feature collections & supported CRS URIs", secured, List.of(), null)));
 

@@ -1,6 +1,7 @@
 package io.github.duduri97.spatial.common;
 
 import org.springframework.core.task.TaskRejectedException;
+import org.springframework.dao.QueryTimeoutException;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
@@ -27,6 +28,12 @@ public class GlobalExceptionHandler {
                 .header(HttpHeaders.RETRY_AFTER, "30")
                 .contentType(MediaType.APPLICATION_JSON)
                 .body(Map.of("code", "TOO_MANY_DOWNLOADS", "message", "All download slots are in use. Try again shortly."));
+    }
+
+    @ExceptionHandler(QueryTimeoutException.class)
+    public ResponseEntity<Map<String, String>> handleSlowQuery(QueryTimeoutException ex) {
+        return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
+                .body(Map.of("code", "QUERY_TIMEOUT", "message", "The database needed too long. Try a smaller area."));
     }
 
     @ExceptionHandler(NoSuchElementException.class)

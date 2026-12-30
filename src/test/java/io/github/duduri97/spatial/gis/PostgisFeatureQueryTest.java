@@ -3,13 +3,11 @@ package io.github.duduri97.spatial.gis;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.jdbc.core.ConnectionCallback;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.context.ActiveProfiles;
+import org.springframework.transaction.support.TransactionTemplate;
 
-import java.sql.ResultSet;
-import java.sql.Statement;
-import java.util.ArrayList;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -27,6 +25,10 @@ class PostgisFeatureQueryTest extends FeatureQueryTest {
     @Autowired
     private JdbcTemplate database;
     @Autowired
+    private JdbcClient named;
+    @Autowired
+    private TransactionTemplate transaction;
+    @Autowired
     private NearbySearch search;
     @Autowired
     private CoordinateTransformService service;
@@ -34,19 +36,11 @@ class PostgisFeatureQueryTest extends FeatureQueryTest {
     @Test
     void nearbyCanWalkTheGeographyIndex() {
         assertThat(search).isInstanceOf(PostgisNearbySearch.class);
-        List<String> plan = database.execute((ConnectionCallback<List<String>>) c -> {
-            List<String> lines = new ArrayList<>();
-            try (Statement st = c.createStatement()) {
-                st.execute("SET enable_seqscan = off");
-                try (ResultSet rs = st.executeQuery("EXPLAIN SELECT f.id FROM spatial_features f ORDER BY "
-                        + PostgisNearbySearch.POSITION + " <-> geography(ST_SetSRID(ST_MakePoint(127, 37.5), 4326)) LIMIT 5")) {
-                    while (rs.next()) {
-                        lines.add(rs.getString(1));
-                    }
-                }
-                st.execute("RESET enable_seqscan");
-            }
-            return lines;
+        List<String> plan = transaction.execute(status -> {
+            named.sql("SET LOCAL enable_seqscan = off").update();
+            return named.sql("EXPLAIN " + PostgisNearbySearch.ANY_LAYER)
+                    .param("lon", 127.0).param("lat", 37.5).param("radius", 3000.0).param("limit", 5)
+                    .query(String.class).list();
         });
         assertThat(String.join("\n", plan)).contains("Index Scan using idx_spatial_geog", "Order By");
     }

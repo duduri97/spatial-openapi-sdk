@@ -177,6 +177,7 @@ public class SpatialOpenApiController {
                     after = rows.getLast().id();
                 }
             }
+            writer.flush(); // the CSV header, when there was no row
         };
 
         MediaType contentType = csvMode

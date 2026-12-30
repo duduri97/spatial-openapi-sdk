@@ -17,19 +17,29 @@ public class PostgisNearbySearch implements NearbySearch {
     /** Must stay the same text as idx_spatial_geog in postgis/schema.sql, or the index is not used. */
     static final String POSITION = "geography(ST_SetSRID(ST_MakePoint(f.longitude, f.latitude), 4326))";
 
+    private static final String HERE = "geography(ST_SetSRID(ST_MakePoint(:lon, :lat), 4326))";
+
     /** false: on a sphere, like the haversine formula that the other profiles use. */
     private static final String NEAREST = """
             SELECT * FROM (
-                SELECT %1$s, ST_Distance(%2$s, geography(ST_SetSRID(ST_MakePoint(:lon, :lat), 4326)), false) AS meters
+                SELECT %1$s, ST_Distance(%2$s, %3$s, false) AS meters
                 FROM spatial_features f
-                WHERE ST_DWithin(%2$s, geography(ST_SetSRID(ST_MakePoint(:lon, :lat), 4326)), :radius, false)%3$s
-                ORDER BY %2$s <-> geography(ST_SetSRID(ST_MakePoint(:lon, :lat), 4326))
+                %4$s
+                ORDER BY %2$s <-> %3$s
                 LIMIT :limit
             ) d
-            ORDER BY meters, id
+            WHERE meters <= :radius ORDER BY meters, id
             """;
-    private static final String ANY_LAYER = NEAREST.formatted(FeatureRow.COLUMNS, POSITION, "");
-    private static final String ONE_LAYER = NEAREST.formatted(FeatureRow.COLUMNS, POSITION, " AND f.layer_code = :layer");
+
+    /**
+     * The radius is checked after the limit: the nearest rows are the same either way. With ST_DWithin inside, PostgreSQL
+     * expects few rows, and may collect and sort everything in the circle instead of walking the index.
+     */
+    static final String ANY_LAYER = NEAREST.formatted(FeatureRow.COLUMNS, POSITION, HERE, "");
+
+    /** Here ST_DWithin stays: a layer may have nothing nearby, and the walk must not go on through the whole country. */
+    private static final String ONE_LAYER = NEAREST.formatted(FeatureRow.COLUMNS, POSITION, HERE,
+            "WHERE f.layer_code = :layer AND ST_DWithin(" + POSITION + ", " + HERE + ", :radius, false)");
 
     private final JdbcClient jdbc;
 

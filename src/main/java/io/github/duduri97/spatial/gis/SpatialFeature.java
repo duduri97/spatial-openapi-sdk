@@ -4,7 +4,7 @@ import jakarta.persistence.*;
 
 @Entity
 @Table(name = "spatial_features", indexes = {
-        @Index(name = "idx_spatial_layer", columnList = "layerCode"),
+        @Index(name = "idx_spatial_layer_id", columnList = "layerCode, id"),
         @Index(name = "idx_spatial_bbox", columnList = "longitude, latitude")
 })
 public class SpatialFeature {

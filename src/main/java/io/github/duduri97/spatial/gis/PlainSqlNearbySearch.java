@@ -9,6 +9,7 @@ import java.util.List;
 /**
  * For databases without PostGIS (H2, plain PostgreSQL). The box can use the (longitude, latitude) index,
  * but the distance of everything in the box is calculated before the nearest are known.
+ * The box does not reach across the 180th meridian.
  */
 @Repository
 @Profile("!postgis")

@@ -99,7 +99,7 @@ public class OgcFeaturesController {
 
     /**
      * Page through with the "next" link. It continues after the last id (`after`), so late pages cost no more than early ones.
-     * numberMatched is counted for the first page only; the standard allows leaving it out.
+     * numberMatched is left out on those pages, as the standard allows: counting costs more than the page itself.
      */
     @GetMapping("/collections/{collectionId}/items")
     public ResponseEntity<Map<String, Object>> items(

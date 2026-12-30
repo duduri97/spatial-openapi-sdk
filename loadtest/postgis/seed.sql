@@ -3,7 +3,7 @@
 \set ON_ERROR_STOP on
 SET max_parallel_workers_per_gather = 0;
 DELETE FROM spatial_features;
-DROP INDEX IF EXISTS idx_spatial_geom, idx_spatial_bbox, idx_spatial_layer;
+DROP INDEX IF EXISTS idx_spatial_geom, idx_spatial_geog, idx_spatial_bbox, idx_spatial_layer;
 SELECT setseed(0.42);
 
 CREATE TEMP TABLE town AS
@@ -31,6 +31,7 @@ ORDER BY i;
 CREATE INDEX idx_spatial_layer ON spatial_features (layer_code);
 CREATE INDEX idx_spatial_bbox ON spatial_features (longitude, latitude);
 CREATE INDEX idx_spatial_geom ON spatial_features USING gist (geom);
+CREATE INDEX idx_spatial_geog ON spatial_features USING gist (geography(ST_SetSRID(ST_MakePoint(longitude, latitude), 4326)));
 BEGIN;
 \i src/main/resources/postgis/refresh-overview.sql
 COMMIT;

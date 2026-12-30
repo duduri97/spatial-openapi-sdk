@@ -105,6 +105,7 @@ jobs:
       - name: Load 1,000,000 points
         run: psql -X -f loadtest/postgis/seed.sql | tee seed.log
       - name: Measure
+        timeout-minutes: 12
         run: |
           key=$(cat key.txt)
           {
@@ -113,12 +114,16 @@ jobs:
             echo "### one user"
             java loadtest/feature/FeatureBenchmark.java http://localhost:8081 http://localhost:8082 "$key" \
               "$(psql -X -At -c 'SELECT id FROM spatial_features ORDER BY id OFFSET 899999 LIMIT 1')"
-            kill $(cat old.pid new.pid); sleep 3
+            kill -9 $(cat old.pid new.pid); sleep 1
             echo "### export"
             for heap in 512m 2g; do for v in old new; do bash loadtest/feature/export.sh $v $v.jar $heap "$key"; done; done
           } 2>&1 | tee result.txt
           { echo "### building the indexes"; grep -A1 'CREATE INDEX' seed.log | paste -d' ' - -; } | tee -a result.txt
-          psql -X -f loadtest/feature/plans.sql 2>&1 | tee plans.txt
+          psql -X -c "SET statement_timeout = '60s'" -f loadtest/feature/plans.sql 2>&1 | tee plans.txt
+      - name: Publish
+        if: always()
+        run: |
+          touch plans.txt
           { echo '```'; cat result.txt plans.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
           # A notice holds about 4 KB, so the text goes out in pieces.
           for f in result plans; do

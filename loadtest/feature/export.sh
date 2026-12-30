@@ -31,5 +31,5 @@ if [ "$heap" = 2g ]; then
   echo "| out of memory $(grep -c OutOfMemoryError "$log")"
   rm -f slow-*.ndjson
 fi
-kill $pid; wait $pid 2>/dev/null
+kill -9 $pid; wait $pid 2>/dev/null # after running out of memory it may not stop by itself
 exit 0

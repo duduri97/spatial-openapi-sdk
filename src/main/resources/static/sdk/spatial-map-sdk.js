@@ -46,9 +46,9 @@
       });
     }
 
-    getOgcCollectionItems(collectionId = 'spatial-features', { crs = 'EPSG:4326', bbox, limit = 50, offset = 0, layer } = {}) {
+    getOgcCollectionItems(collectionId = 'spatial-features', { crs = 'EPSG:4326', bbox, limit = 50, offset, after, layer } = {}) {
       return this._request(`/openapi/ogc/collections/${encodeURIComponent(collectionId)}/items`, {
-        crs, bbox, limit, offset, layer
+        crs, bbox, limit, offset, after, layer
       });
     }
 
@@ -56,9 +56,9 @@
       return this._request('/openapi/v1/layers');
     }
 
-    getFeaturesGeoJson({ layer, minLon, minLat, maxLon, maxLat } = {}) {
+    getFeaturesGeoJson({ layer, minLon, minLat, maxLon, maxLat, limit } = {}) {
       return this._request('/openapi/v1/features/geojson', {
-        layer, minLon, minLat, maxLon, maxLat
+        layer, minLon, minLat, maxLon, maxLat, limit
       });
     }
 
@@ -66,9 +66,9 @@
       return this._request(`/openapi/v1/published-layers/${encodeURIComponent(layer)}/geojson`);
     }
 
-    findNearby({ lon, lat, radiusMeters = 3000, layer } = {}) {
+    findNearby({ lon, lat, radiusMeters = 3000, layer, limit } = {}) {
       return this._request('/openapi/v1/features/nearby', {
-        lon, lat, radiusMeters, layer
+        lon, lat, radiusMeters, layer, limit
       });
     }
 

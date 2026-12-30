@@ -7,6 +7,10 @@ ALTER TABLE spatial_features
 
 CREATE INDEX IF NOT EXISTS idx_spatial_geom ON spatial_features USING gist (geom);
 
+-- Nearby search in real metres. Same expression as PostgisNearbySearch.POSITION.
+CREATE INDEX IF NOT EXISTS idx_spatial_geog ON spatial_features
+    USING gist (geography(ST_SetSRID(ST_MakePoint(longitude, latitude), 4326)));
+
 -- Counts per grid cell for zoom 0-12. A tile is 32 x 32 cells: gx, gy are cell numbers across the whole world.
 CREATE TABLE IF NOT EXISTS spatial_feature_overview (
     z          smallint    NOT NULL,

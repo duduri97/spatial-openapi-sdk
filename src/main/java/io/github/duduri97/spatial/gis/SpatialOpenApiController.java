@@ -9,7 +9,6 @@ import org.springframework.web.servlet.mvc.method.annotation.StreamingResponseBo
 import java.io.BufferedWriter;
 import java.io.OutputStreamWriter;
 import java.nio.charset.StandardCharsets;
-import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -21,13 +20,24 @@ public class SpatialOpenApiController {
 
     private static final Pattern SAFE_FILENAME = Pattern.compile("[^A-Za-z0-9_-]");
 
+    private static final int MAX_GEOJSON_FEATURES = 5_000;
+    private static final int MAX_NEARBY_FEATURES = 1_000;
+    private static final int EXPORT_CHUNK = 2_000;
+    private static final long MAX_EXPORT_ROWS = 2_000_000;
+
     private final SpatialFeatureRepository featureRepository;
+    private final FeatureReader features;
+    private final NearbySearch nearbySearch;
     private final CoordinateTransformService transformService;
 
     public SpatialOpenApiController(
             SpatialFeatureRepository featureRepository,
+            FeatureReader features,
+            NearbySearch nearbySearch,
             CoordinateTransformService transformService) {
         this.featureRepository = featureRepository;
+        this.features = features;
+        this.nearbySearch = nearbySearch;
         this.transformService = transformService;
     }
 
@@ -67,21 +77,17 @@ public class SpatialOpenApiController {
             @RequestParam(defaultValue = "-180") double minLon,
             @RequestParam(defaultValue = "-90") double minLat,
             @RequestParam(defaultValue = "180") double maxLon,
-            @RequestParam(defaultValue = "90") double maxLat) {
-        String normalizedLayer = (layer == null || layer.isBlank() || "ALL".equalsIgnoreCase(layer))
-                ? null : layer.trim().toUpperCase();
-        List<SpatialFeature> features = featureRepository.findInBoundingBox(
-                normalizedLayer, minLon, minLat, maxLon, maxLat);
-
-        List<Map<String, Object>> geoFeatures = features.stream()
-                .map(this::toGeoJsonFeature)
-                .toList();
+            @RequestParam(defaultValue = "90") double maxLat,
+            @RequestParam(defaultValue = "1000") int limit) {
+        FeatureFilter filter = new FeatureFilter(layer, new FeatureFilter.Box(minLon, minLat, maxLon, maxLat));
+        FeatureReader.Slice slice = features.after(filter, 0, Math.clamp(limit, 1, MAX_GEOJSON_FEATURES));
 
         Map<String, Object> collection = new LinkedHashMap<>();
         collection.put("type", "FeatureCollection");
-        collection.put("count", geoFeatures.size());
+        collection.put("count", slice.rows().size());
+        collection.put("truncated", slice.more());
         collection.put("crs", "EPSG:4326");
-        collection.put("features", geoFeatures);
+        collection.put("features", slice.rows().stream().map(f -> f.toGeoJson(f.longitude(), f.latitude())).toList());
         return collection;
     }
 
@@ -90,48 +96,34 @@ public class SpatialOpenApiController {
             @RequestParam double lon,
             @RequestParam double lat,
             @RequestParam(defaultValue = "3000") double radiusMeters,
-            @RequestParam(required = false) String layer) {
-        if (radiusMeters <= 0 || radiusMeters > 50_000) {
+            @RequestParam(required = false) String layer,
+            @RequestParam(defaultValue = "100") int limit) {
+        if (!(radiusMeters > 0 && radiusMeters <= 50_000)) {
             throw new IllegalArgumentException("radiusMeters must be between 1 and 50000");
         }
-
-        // Fast bounding-box pre-filter before exact Haversine distance calculation
-        double latDelta = radiusMeters / 111_320.0;
-        double lonDelta = radiusMeters / (111_320.0 * Math.max(0.1, Math.cos(Math.toRadians(lat))));
-        String normalizedLayer = (layer == null || layer.isBlank() || "ALL".equalsIgnoreCase(layer))
-                ? null : layer.trim().toUpperCase();
-
-        List<SpatialFeature> candidates = featureRepository.findInBoundingBox(
-                normalizedLayer, lon - lonDelta, lat - latDelta, lon + lonDelta, lat + latDelta);
-
-        List<Map<String, Object>> results = candidates.stream()
-                .map(f -> {
-                    double dist = transformService.haversineMeters(lon, lat, f.getLongitude(), f.getLatitude());
-                    return Map.entry(f, dist);
-                })
-                .filter(e -> e.getValue() <= radiusMeters)
-                .sorted(Comparator.comparingDouble(Map.Entry::getValue))
-                .map(e -> {
-                    Map<String, Object> item = toGeoJsonFeature(e.getKey());
-                    @SuppressWarnings("unchecked")
-                    Map<String, Object> props = (Map<String, Object>) item.get("properties");
-                    props.put("distanceMeters", Math.round(e.getValue() * 10.0) / 10.0);
-                    return item;
-                })
-                .toList();
+        if (!(Math.abs(lon) <= 180 && Math.abs(lat) <= 90)) {
+            throw new IllegalArgumentException("lon must be between -180 and 180, lat between -90 and 90");
+        }
+        int most = Math.clamp(limit, 1, MAX_NEARBY_FEATURES);
+        List<NearbySearch.Found> found = nearbySearch.nearest(
+                lon, lat, radiusMeters, new FeatureFilter(layer, null).layer(), most + 1);
+        List<Map<String, Object>> results = found.stream().limit(most).map(this::toNearbyFeature).toList();
 
         Map<String, Object> response = new LinkedHashMap<>();
         response.put("type", "FeatureCollection");
         response.put("center", List.of(lon, lat));
         response.put("radiusMeters", radiusMeters);
         response.put("count", results.size());
+        response.put("truncated", found.size() > most);
         response.put("features", results);
         return response;
     }
 
     /**
-     * Bounded-heap chunked streaming export (NDJSON / UTF-8 BOM CSV) with CWE-113 header-splitting sanitization,
-     * CWE-190 Math.multiplyExact overflow guard, and spreadsheet formula-injection neutralization.
+     * Streams NDJSON or CSV (UTF-8 BOM). Rows are read EXPORT_CHUNK at a time and no DB connection is held while they
+     * are sent, so a slow download costs neither memory nor a connection. In return it is not one snapshot: rows added
+     * after the start are left out, but a change during the download can show up.
+     * CWE-113 header splitting and spreadsheet formula injection are neutralized.
      */
     @GetMapping("/features/export")
     public ResponseEntity<StreamingResponseBody> exportFeaturesStream(
@@ -148,10 +140,12 @@ public class SpatialOpenApiController {
             throw new IllegalArgumentException("Supported export formats: ndjson, csv");
         }
 
-        String normalizedLayer = (layer == null || layer.isBlank() || "ALL".equalsIgnoreCase(layer))
-                ? null : layer.trim().toUpperCase();
-        List<SpatialFeature> features = featureRepository.findInBoundingBox(normalizedLayer, -180, -90, 180, 90);
-        int estimatedRows = Math.multiplyExact(features.size(), repeatMultiplier);
+        FeatureFilter filter = new FeatureFilter(layer, null);
+        FeatureReader.Extent extent = features.extent(filter);
+        long estimatedRows = extent.count() * repeatMultiplier;
+        if (estimatedRows > MAX_EXPORT_ROWS) {
+            throw new IllegalArgumentException("Too many rows to export: " + estimatedRows + " (at most " + MAX_EXPORT_ROWS + ")");
+        }
 
         // CWE-113 defense: strip CR/LF and all non-alphanumeric characters from filename
         String cleanBase = SAFE_FILENAME.matcher(filename == null ? "" : filename).replaceAll("");
@@ -170,23 +164,18 @@ public class SpatialOpenApiController {
                 writer.write("id,layerCode,name,category,longitude,latitude,elevation\r\n");
             }
             for (int r = 0; r < repeatMultiplier; r++) {
-                for (SpatialFeature f : features) {
-                    if (csvMode) {
-                        writer.write(csvCell(String.valueOf(f.getId())) + ","
-                                + csvCell(f.getLayerCode()) + ","
-                                + csvCell(f.getName()) + ","
-                                + csvCell(f.getCategory()) + ","
-                                + f.getLongitude() + ","
-                                + f.getLatitude() + ","
-                                + f.getElevation() + "\r\n");
-                    } else {
-                        writer.write("{\"id\":" + f.getId()
-                                + ",\"layerCode\":\"" + escapeJson(f.getLayerCode())
-                                + "\",\"name\":\"" + escapeJson(f.getName())
-                                + "\",\"coordinates\":[" + f.getLongitude() + "," + f.getLatitude() + "," + f.getElevation() + "]}\n");
+                long after = 0;
+                while (after < extent.lastId()) {
+                    List<FeatureRow> rows = features.between(filter, after, extent.lastId(), EXPORT_CHUNK);
+                    if (rows.isEmpty()) {
+                        break;
                     }
+                    for (FeatureRow f : rows) {
+                        writer.write(csvMode ? csvLine(f) : jsonLine(f));
+                    }
+                    writer.flush();
+                    after = rows.getLast().id();
                 }
-                writer.flush();
             }
         };
 
@@ -218,24 +207,29 @@ public class SpatialOpenApiController {
                 .replace("\t", "\\t");
     }
 
-    private Map<String, Object> toGeoJsonFeature(SpatialFeature f) {
-        Map<String, Object> properties = new LinkedHashMap<>();
-        properties.put("id", f.getId());
-        properties.put("layerCode", f.getLayerCode());
-        properties.put("name", f.getName());
-        properties.put("category", f.getCategory());
-        properties.put("elevation", f.getElevation());
-        properties.put("description", f.getDescription());
+    private static String csvLine(FeatureRow f) {
+        return csvCell(String.valueOf(f.id())) + ","
+                + csvCell(f.layerCode()) + ","
+                + csvCell(f.name()) + ","
+                + csvCell(f.category()) + ","
+                + f.longitude() + ","
+                + f.latitude() + ","
+                + f.elevation() + "\r\n";
+    }
 
-        Map<String, Object> geometry = new LinkedHashMap<>();
-        geometry.put("type", "Point");
-        geometry.put("coordinates", List.of(f.getLongitude(), f.getLatitude(), f.getElevation()));
+    private static String jsonLine(FeatureRow f) {
+        return "{\"id\":" + f.id()
+                + ",\"layerCode\":\"" + escapeJson(f.layerCode())
+                + "\",\"name\":\"" + escapeJson(f.name())
+                + "\",\"coordinates\":[" + f.longitude() + "," + f.latitude() + "," + f.elevation() + "]}\n";
+    }
 
-        Map<String, Object> feature = new LinkedHashMap<>();
-        feature.put("type", "Feature");
-        feature.put("id", f.getId());
-        feature.put("geometry", geometry);
-        feature.put("properties", properties);
+    private Map<String, Object> toNearbyFeature(NearbySearch.Found found) {
+        FeatureRow f = found.feature();
+        Map<String, Object> feature = f.toGeoJson(f.longitude(), f.latitude());
+        @SuppressWarnings("unchecked")
+        Map<String, Object> properties = (Map<String, Object>) feature.get("properties");
+        properties.put("distanceMeters", Math.round(found.meters() * 10.0) / 10.0);
         return feature;
     }
 }

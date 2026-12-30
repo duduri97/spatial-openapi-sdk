@@ -62,14 +62,18 @@ public class OpenApiDocController {
 
         paths.put("/openapi/v1/features/geojson", Map.of("get", operation(
                 "Spatial OpenAPI", "Query spatial features as GeoJSON within bounding box", secured,
-                List.of(queryParam("layer", "string", false, "LANDMARK")), null)));
+                List.of(
+                        queryParam("layer", "string", false, "LANDMARK"),
+                        queryParam("limit", "integer", false, "1000")
+                ), null)));
 
         paths.put("/openapi/v1/features/nearby", Map.of("get", operation(
-                "Spatial OpenAPI", "Two-stage BBox + Haversine radius search", secured,
+                "Spatial OpenAPI", "Features within a radius, nearest first", secured,
                 List.of(
                         queryParam("lon", "number", true, "126.9780"),
                         queryParam("lat", "number", true, "37.5665"),
-                        queryParam("radiusMeters", "number", false, "2500")
+                        queryParam("radiusMeters", "number", false, "2500"),
+                        queryParam("limit", "integer", false, "100")
                 ), null)));
 
         paths.put("/openapi/ogc/collections", Map.of("get", operation(
@@ -82,11 +86,12 @@ public class OpenApiDocController {
                         queryParam("crs", "string", false, "EPSG:5179"),
                         queryParam("bbox", "string", false, "126.90,37.49,127.05,37.60"),
                         queryParam("limit", "integer", false, "50"),
-                        queryParam("offset", "integer", false, "0")
+                        queryParam("offset", "integer", false, "0"),
+                        queryParam("after", "integer", false, "")
                 ), null)));
 
         paths.put("/openapi/v1/features/export", Map.of("get", operation(
-                "Spatial OpenAPI", "Bounded-heap chunked streaming export (NDJSON / UTF-8 BOM CSV) with CWE-113 & CWE-190 guards", secured,
+                "Spatial OpenAPI", "Streaming export (NDJSON / UTF-8 BOM CSV), read in chunks of 2,000 rows, at most 2,000,000 rows", secured,
                 List.of(
                         queryParam("format", "string", false, "ndjson"),
                         queryParam("layer", "string", false, "ALL"),

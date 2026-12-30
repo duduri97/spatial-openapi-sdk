@@ -144,7 +144,7 @@
       const nearby = await sdk.findNearby({ lon, lat, radiusMeters: 3000 });
       document.getElementById('transformOut').textContent = JSON.stringify({
         clicked: [Number(lon.toFixed(5)), Number(lat.toFixed(5))],
-        nearbyCountWithin3km: nearby.count,
+        nearbyCountWithin3km: nearby.truncated ? `${nearby.count}+` : nearby.count,
         closest: nearby.features.slice(0, 3).map(f => ({
           name: f.properties.name,
           distanceMeters: f.properties.distanceMeters

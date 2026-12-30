@@ -11,6 +11,9 @@ import java.util.Map;
 import java.util.concurrent.Executors;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
+import java.util.stream.IntStream;
+import java.util.stream.Stream;
 
 /**
  * How many of a million points are inside this polygon? The same question to servers that search in different ways,
@@ -20,9 +23,9 @@ import java.util.regex.Pattern;
  */
 public class WithinBenchmark {
 
-    static final int ROUNDS = 3, MOST = 100;
+    static final int ROUNDS = 3, MOST = 60;
     static final int USERS = 8;
-    static final double SECONDS = 2, TOGETHER_SECONDS = 5;
+    static final double SECONDS = 1.5, TOGETHER_SECONDS = 5;
     static final Pattern MATCHED = Pattern.compile("\"matched\":(\\d+)");
     static final HttpClient CLIENT = HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1).build();
 
@@ -42,6 +45,27 @@ public class WithinBenchmark {
         shapes.put("thin diagonal, 4 corners", "[126.60,37.00],[126.62,37.00],[127.50,37.80],[127.48,37.80],[126.60,37.00]");
         shapes.put("sea, 500 corners", jagged(124.5, 36.4, 0.12, 500));
 
+        oneUser(shapes, args);
+        together(shapes, args);
+
+        // From which size on is it worth cutting the polygon? A square has nothing to gain, a diagonal has the most.
+        Map<String, String> sizes = new LinkedHashMap<>();
+        for (double side : new double[]{0.04, 0.07, 0.1, 0.15, 0.2, 0.3}) {
+            double w = 127.0 - side / 2, s = 37.55 - side / 2, e = w + side, n = s + side, t = side / 20;
+            sizes.put("square " + side, ring(w, s, e, s, e, n, w, n, w, s));
+            sizes.put("jagged " + side, jagged(127.0, 37.55, side / 2.3, 500));
+            sizes.put("diagonal " + side, ring(w, s, w + t, s, e, n, e - t, n, w, s));
+            sizes.put("jagged at sea " + side, jagged(124.5, 36.4, side / 2.3, 500));
+        }
+        System.out.println("### by size: side of the box in degrees");
+        oneUser(sizes, Stream.of(args).filter(arg -> !arg.startsWith("box=")).toArray(String[]::new));
+    }
+
+    static String ring(double... numbers) {
+        return IntStream.range(0, numbers.length / 2).mapToObj(i -> "[" + numbers[2 * i] + "," + numbers[2 * i + 1] + "]").collect(Collectors.joining(","));
+    }
+
+    static void oneUser(Map<String, String> shapes, String[] args) throws Exception {
         System.out.println("area | search | asked | points inside | p50 ms | p95 ms | p50 ms in the warm-up | failed");
         for (var shape : shapes.entrySet()) {
             String body = "{\"geometry\":{\"type\":\"Polygon\",\"coordinates\":[[" + shape.getValue() + "]]}}";
@@ -64,6 +88,9 @@ public class WithinBenchmark {
             }
         }
 
+    }
+
+    static void together(Map<String, String> shapes, String[] args) throws Exception {
         System.out.println("### " + USERS + " users at the same time (each server calculates two at a time)");
         System.out.println("area | search | answers per second | p50 ms | p95 ms | failed");
         for (String name : List.of("town, 4 corners", "city, 500 corners", "wide, 5,000 corners")) {

@@ -32,7 +32,7 @@ class PostgisShapeAnalysisTest extends ShapeAnalysisApiTest {
     @Test
     void allWaysOfSearchingAgree() {
         assertThat(featuresWithin).isInstanceOf(PostgisFeaturesWithin.class);
-        List<FeaturesWithin> ways = List.of(new PlainFeaturesWithin(jdbc, 200_000), new PostgisFeaturesWithin(jdbc, transaction, false), new PostgisFeaturesWithin(jdbc, transaction, true));
+        List<FeaturesWithin> ways = List.of(new PlainFeaturesWithin(jdbc, 200_000), new PostgisFeaturesWithin(jdbc, transaction, Double.POSITIVE_INFINITY), new PostgisFeaturesWithin(jdbc, transaction, 0));
         SHAPES.forEach((name, geoJson) -> {
             for (String layer : new String[]{LAYER, null}) {
                 List<FeaturesWithin.Found> found = ways.stream().map(way -> way.find(read(geoJson), layer, 500)).toList();

@@ -53,27 +53,30 @@ public class PostgisFeaturesWithin implements FeaturesWithin {
             ORDER BY part, id
             """;
 
-    private static final int EDGES_PER_SIDE = 512;
+    /** Enough to cut a long diagonal into 16 pieces, without cutting a shape finer that has many corners anyway. */
+    private static final int EDGES_ADDED = 1024;
 
     private final JdbcClient jdbc;
     private final TransactionOperations transaction;
-    private final boolean inPieces;
+    private final double piecesFrom;
 
-    public PostgisFeaturesWithin(JdbcOperations jdbc, TransactionOperations transaction, boolean inPieces) {
+    /** @param piecesFrom the size of the box around a polygon, in square degrees, from which it is cut into pieces */
+    public PostgisFeaturesWithin(JdbcOperations jdbc, TransactionOperations transaction, double piecesFrom) {
         this.jdbc = JdbcClient.create(jdbc);
         this.transaction = transaction;
-        this.inPieces = inPieces;
+        this.piecesFrom = piecesFrom;
     }
 
     @Override
     public Found find(Geometry polygon, String layer, int limit) {
         TreeMap<String, Long> countByLayer = new TreeMap<>();
         List<FeatureRow> first = new ArrayList<>();
+        Envelope box = polygon.getEnvelopeInternal();
+        boolean inPieces = box.getArea() >= piecesFrom;
         var query = jdbc.sql((inPieces ? PIECES : WHOLE) + ANSWER)
                 .param("polygon", new WKBWriter().write(polygon)).param("layer", layer).param("limit", limit);
-        Envelope box = polygon.getEnvelopeInternal();
         if (inPieces) {
-            query = query.param("edge", Math.max(box.getWidth(), box.getHeight()) / EDGES_PER_SIDE);
+            query = query.param("edge", polygon.getLength() / EDGES_ADDED);
         } else {
             query = query.param("minLon", box.getMinX()).param("maxLon", box.getMaxX())
                     .param("minLat", box.getMinY()).param("maxLat", box.getMaxY());

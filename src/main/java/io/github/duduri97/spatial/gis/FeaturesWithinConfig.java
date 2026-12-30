@@ -13,6 +13,8 @@ import javax.sql.DataSource;
 @Configuration
 class FeaturesWithinConfig {
 
+    private static final double PIECES_FROM_SQUARE_DEGREES = 0.02;
+
     /** The method is a setting so that the benchmark can compare them: box, whole or pieces. */
     @Bean
     FeaturesWithin featuresWithin(DataSource dataSource, TransactionOperations transaction, Environment environment,
@@ -25,8 +27,13 @@ class FeaturesWithinConfig {
             jdbc.setQueryTimeout(timeoutSeconds);
         }
         boolean postgis = environment.acceptsProfiles(Profiles.of("postgis"));
-        return !postgis || "box".equals(method)
-                ? new PlainFeaturesWithin(jdbc, maxRowsRead)
-                : new PostgisFeaturesWithin(jdbc, transaction, "pieces".equals(method));
+        if (!postgis || "box".equals(method)) {
+            return new PlainFeaturesWithin(jdbc, maxRowsRead);
+        }
+        return new PostgisFeaturesWithin(jdbc, transaction, switch (method) {
+            case "whole" -> Double.POSITIVE_INFINITY;
+            case "pieces" -> 0;
+            default -> PIECES_FROM_SQUARE_DEGREES;
+        });
     }
 }

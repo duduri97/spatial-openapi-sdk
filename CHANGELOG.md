@@ -8,6 +8,9 @@ All notable changes to `spatial-openapi-sdk` will be documented in this file.
 - **PostGIS vector tiles** at `GET /tiles/v2/{z}/{x}/{y}.mvt` (profile `postgis`): GiST lookup and `ST_AsMVT` from zoom 13, a pre-aggregated overview table up to zoom 12.
 - Reproducible benchmark on 1,000,000 synthetic points ([results](docs/POSTGIS_TILE_BENCHMARK.md)), run by the `PostGIS tile benchmark` workflow.
 
+- **Shape analysis** on GeoJSON: `POST /openapi/v1/analysis/measure`, `/buffer`, `/overlay` and `/features-within`, also in the JS SDK (`measure`, `buffer`, `overlay`, `findWithin`). Calculated with JTS on a plane around the shape itself, compared with PostGIS in the tests.
+- Draw an area on the demo map to see its size and the number of points inside. The demo page fits narrow screens.
+- Benchmark of three ways to count the points in a polygon ([results](docs/ANALYSIS_BENCHMARK.md)).
 - Feature query benchmark on 1,000,000 points, before and after ([results](docs/FEATURE_QUERY_BENCHMARK.md)).
 
 ### Changed
@@ -17,6 +20,8 @@ All notable changes to `spatial-openapi-sdk` will be documented in this file.
 - Nearby search walks a `geography` GiST index with the `postgis` profile.
 - Exports are read in chunks of 2,000 rows without holding a connection, at most 2,000,000 rows and 8 at a time (`503` with `Retry-After` beyond that).
 - Longitude and latitude from coordinate transforms have 8 decimals instead of 6.
+- `POST /api/v1/analysis/execute` answers `400` where it used to make something up or calculate nonsense: a missing second position, coordinates outside the world, a `geometry` (it was ignored), `AREA_LENGTH` and `BBOX_CLIP` over 100 km. `BUFFER` reports the area of the polygon it returns, 2.8% less than before.
+- Analysis history keeps the last 20 per caller and 1,000 in total. A busy server answers `429` or `503` with `ANALYSIS_BUSY` and `Retry-After`.
 
 ### Fixed
 - OGC `next` links lost `bbox` and `layer`, so later pages answered a different question.

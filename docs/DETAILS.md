@@ -93,7 +93,9 @@ sequenceDiagram
 | `POST` · `GET` | `/api/telemetry/events` · `/summary` · `/report.md` | 쿠키리스 방문·활성 체류시간(`sendBeacon`) 수집 및 주간/월간 Markdown 리포트 생성 |
 | `GET` · `PUT` | `/embed/map` · `/api/v1/layers/{layer}/security-grade` | API 키별 동적 `CSP frame-ancestors` 임베드 게이트웨이(`apiKey` URL 제거) · Fail-Fast 보안등급(`403`, 30초 TTL) |
 | `GET` | `/api/v1/sdk/download.zip` | 오리진·CRS가 주입된 폐쇄망 호환 맞춤형 JS 지도 SDK `.zip` 동적 패키징 |
-| `POST` · `GET` | `/api/v1/analysis/execute` · `/catalog` · `/history` | 6종 공통 공간분석(`BUFFER/DISTANCE/AREA_LENGTH/INTERSECT_CHECK/BBOX_CLIP/CENTROID`), 동시 2건/대기 20건 `Semaphore` 큐 & 30초 백오프 캐시 |
+| `POST` | `/openapi/v1/analysis/measure` · `/buffer` · `/overlay` | GeoJSON 도형의 넓이·길이·중심, 버퍼(0.1m~50km), 두 도형의 겹침과 거리 ([한도와 계산 방법](ANALYSIS_BENCHMARK.md#보내는-도형의-한도)) |
+| `POST` | `/openapi/v1/analysis/features-within` | 구역(Polygon·MultiPolygon) 안의 점을 레이어별로 세고 번호 순으로 일부를 돌려줌. 경계 위의 점도 셈 ([측정](ANALYSIS_BENCHMARK.md)) |
+| `POST` · `GET` | `/api/v1/analysis/execute` · `/catalog` · `/history` | 좌표 한두 개로 하는 간단한 계산 6종(`BUFFER/DISTANCE/AREA_LENGTH/INTERSECT_CHECK/BBOX_CLIP/CENTROID`). 도형은 받지 않음. 기록은 사람마다 최근 20건이며, 사람을 구분하는 `X-Actor-Id`는 **시연용**이라 확인하지 않고 믿음 |
 | `POST` · `GET` | `/api/v1/files/stage` · `/{groupId}/commit` · `/exports/jobs` | 2단계 커밋 파일 원장(IDOR 방어) · 비동기 Export(`202`, 타인 `404` 격리) · 타임아웃 `confirmApplied` · 5-엔드포인트 화이트리스트 Playground |
 | `GET` · `PUT` · `POST` | `/api/v1/ops/policies` · `/errors/fingerprint` | 런타임 정책 핫스왑(30초 TTL + 범위 폴백) · PII/시크릿 자동 마스킹 오류 핑거프린터 |
 | `GET` | `/api/v1/portal/suggest` · `/categories` · `/featured-layers` | 실시간 레이어 자동완성 · Fail-Closed 분류별 집계 · 추천 레이어 미리보기 메타데이터 |

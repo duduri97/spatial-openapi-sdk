@@ -24,6 +24,11 @@
     #areaOut { background: #0f172a; padding: 8px 12px; border-radius: 6px; font-size: 0.9rem; }
     #areaOut:empty { display: none; }
     .badge { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 0.72rem; background: #0ea5e933; color: #38bdf8; }
+    @media (max-width: 720px) {
+      body { grid-template-columns: 1fr; grid-template-rows: 60vh auto; height: auto; }
+      main { order: -1; }
+      aside { border-right: 0; }
+    }
   </style>
 </head>
 <body>

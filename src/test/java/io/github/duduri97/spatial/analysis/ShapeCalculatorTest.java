@@ -69,6 +69,50 @@ class ShapeCalculatorTest {
         assertThat(readAgain.equalsExact(circle, 1e-12) || readAgain.norm().equalsExact(circle.norm(), 1e-12)).isTrue();
     }
 
+    /** JTS alone answers 28.0, 265.3 and 0.002 square kilometres for the first three. */
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', value = {
+            "[127,37],[127.003,37.003],[127.003,37],[127,37.003],[127,37] | 3000",
+            "[127,37],[127.003,37.003],[127.003,37],[127,37.003],[127,37] | 10000",
+            "[126.9999925,37],[127.0000003,37.000001],[126.9999947,36.9999995],[126.9999925,37] | 1000",
+            "[127,37],[127.01,37],[127,37] | 2000",
+            "[127,37],[127.01,37.01] | 50"})
+    void theBufferOfALineIsNeverSmallerThanACircle(String positions, double meters) {
+        for (String type : new String[]{"LineString", "MultiLineString"}) {
+            Geometry line = shape("{\"type\":\"" + type + "\",\"coordinates\":" + (type.startsWith("M") ? "[[" + positions + "]]" : "[" + positions + "]") + "}");
+            Geometry buffer = calculator.buffer(line, meters);
+            assertThat(calculator.measureResult(buffer).areaSqm()).isGreaterThan(Math.PI * meters * meters * 0.998);
+            assertThat(buffer.contains(line)).isTrue();
+        }
+    }
+
+    /** None of these has a crossing. Before the limits, each took from 20 seconds to more than a minute. */
+    @Test
+    void manyPartsAndCloseZigzagsAreRefusedSoon() {
+        String row = IntStream.range(0, 10_000).mapToObj(i -> "[" + (127 + i * 0.000089) + ",0]").collect(Collectors.joining(","));
+        assertTimeout(Duration.ofSeconds(5), () -> assertThatThrownBy(() -> calculator.buffer(
+                shape("{\"type\":\"MultiPoint\",\"coordinates\":[" + row + "]}"), 1)).hasMessageContaining("500 separate parts"));
+        for (double length : new double[]{0.008, 0.03}) {
+            Geometry a = shape(zigzag(0, length)), b = shape(zigzag(-0.0011, length));
+            assertTimeout(Duration.ofSeconds(5), () -> assertThatThrownBy(() -> calculator.overlay(a, b)).hasMessageContaining("too complex"));
+        }
+    }
+
+    @Test
+    void aPointOnASlantedEdgeHasAnIntersection() {
+        for (int i = 1; i < 200; i++) {
+            Geometry triangle = shape("{\"type\":\"Polygon\",\"coordinates\":[[[127,37],[127.0007,37.0003],[127,37.001],[127,37]]]}");
+            double part = i / 200.0;
+            Overlaid both = calculator.overlay(triangle, shape(String.format(Locale.ROOT, "{\"type\":\"Point\",\"coordinates\":[%.8f,%.8f]}", 127 + 0.0007 * part, 37 + 0.0003 * part)));
+            assertThat(both.intersection().isEmpty()).isEqualTo(!both.intersects());
+        }
+    }
+
+    private static String zigzag(double shift, double length) {
+        return IntStream.range(0, 10_000).mapToObj(i -> String.format(Locale.ROOT, "[%.7f,%.7f]", 127 + shift + i * 1e-7 + i % 2 * length, 37 + i % 2 * length))
+                .collect(Collectors.joining(",", "{\"type\":\"LineString\",\"coordinates\":[", "]}"));
+    }
+
     @Test
     void theDemoZonesAreApart() {
         Overlaid apart = calculator.overlay(shape(NORTH), shape(SOUTH));

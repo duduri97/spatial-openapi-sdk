@@ -1,5 +1,6 @@
 package io.github.duduri97.spatial.common;
 
+import io.github.duduri97.spatial.analysis.AnalysisBusyException;
 import org.springframework.core.task.TaskRejectedException;
 import org.springframework.dao.QueryTimeoutException;
 import org.springframework.http.HttpHeaders;
@@ -28,6 +29,13 @@ public class GlobalExceptionHandler {
                 .header(HttpHeaders.RETRY_AFTER, "30")
                 .contentType(MediaType.APPLICATION_JSON)
                 .body(Map.of("code", "TOO_MANY_DOWNLOADS", "message", "All download slots are in use. Try again shortly."));
+    }
+
+    @ExceptionHandler(AnalysisBusyException.class)
+    public ResponseEntity<Map<String, String>> handleBusyAnalysis(AnalysisBusyException ex) {
+        return ResponseEntity.status(ex.getStatus())
+                .header(HttpHeaders.RETRY_AFTER, "5")
+                .body(Map.of("code", "ANALYSIS_BUSY", "message", ex.getMessage()));
     }
 
     @ExceptionHandler(QueryTimeoutException.class)

@@ -14,6 +14,9 @@ public record FeatureFilter(String layer, Box box) {
 
     /** A box around the whole world is dropped: the database should not compare a million rows with it. */
     public FeatureFilter {
+        if (layer != null && layer.indexOf('\0') >= 0) {
+            throw new IllegalArgumentException("Invalid layer");
+        }
         layer = layer == null || layer.isBlank() || "ALL".equalsIgnoreCase(layer.trim())
                 ? null : layer.trim().toUpperCase(Locale.ROOT);
         box = box == null || box.coversTheWorld() ? null : box;

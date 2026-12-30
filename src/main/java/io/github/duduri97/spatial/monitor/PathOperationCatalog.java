@@ -22,6 +22,7 @@ public final class PathOperationCatalog {
             Map.entry("/openapi/v1/features/export", new OperationMeta("대용량 공간피처 스트리밍 내보내기", "SPATIAL_EXPORT")),
             Map.entry("/openapi/v1/features/nearby", new OperationMeta("반경 공간피처 검색", "SPATIAL_API")),
             Map.entry("/openapi/v1/features/geojson", new OperationMeta("레이어 GeoJSON 조회", "SPATIAL_API")),
+            Map.entry("/openapi/v1/analysis/", new OperationMeta("도형 분석 (넓이·버퍼·겹침·구역 안 피처)", "SPATIAL_API")),
             Map.entry("/openapi/v1/layers", new OperationMeta("공간 레이어 카탈로그 조회", "SPATIAL_API")),
             Map.entry("/geoserver/spatial/wms", new OperationMeta("OGC WMS 2D 지도 타일/피처", "WMS_MAP")),
             Map.entry("/api/v1/layers/", new OperationMeta("QA 레이어 배포 캐시 무효화 웹훅", "QA_LAYER")),

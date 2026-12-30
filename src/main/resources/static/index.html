@@ -158,29 +158,34 @@
     draw.setActive(false);
     map.addInteraction(draw);
     const areaOut = document.getElementById('areaOut');
+    let drawing = 0;
 
     document.getElementById('areaBtn').addEventListener('click', () => {
+      drawing++;
       draw.abortDrawing();
       areaSource.clear();
       draw.setActive(true);
       areaOut.textContent = '지도를 눌러 꼭짓점을 찍고, 두 번 눌러 끝내세요.';
     });
     draw.on('drawend', async (evt) => {
+      const mine = drawing;
+      const show = (text) => { if (mine === drawing) areaOut.textContent = text; };
       const polygon = new ol.format.GeoJSON().writeGeometryObject(evt.feature.getGeometry(), {
         dataProjection: 'EPSG:4326',
         featureProjection: 'EPSG:3857'
       });
       // Later than the double click that ended the drawing, so that it is not taken for a nearby search.
-      setTimeout(() => draw.setActive(false), 400);
-      areaOut.textContent = '계산하는 중…';
+      setTimeout(() => { if (mine === drawing) draw.setActive(false); }, 400);
+      show('계산하는 중…');
       try {
         const layer = document.getElementById('layerSelect').value;
         const found = await createSdk().findWithin(polygon, { layer, limit: 0 });
         const size = found.areaSqm >= 100000 ? `${(found.areaSqm / 1e6).toFixed(2)}㎢` : `${Math.round(found.areaSqm).toLocaleString()}㎡`;
-        areaOut.textContent = `넓이 ${size} · 안에 있는 점 ${found.matched.toLocaleString()}개`;
+        show(`넓이 ${size} · 안에 있는 점 ${found.matched.toLocaleString()}개`);
       } catch (err) {
-        areaOut.textContent = err.code === 'INVALID_ARGUMENT' && /not valid/.test(err.message)
-          ? '선이 서로 엇갈렸어요. 다시 그려 주세요.' : `계산하지 못했습니다. ${err.message}`;
+        show(/not valid/.test(err.message) ? '선이 서로 엇갈렸어요. 다시 그려 주세요.'
+          : /too large/.test(err.message) ? '구역이 너무 넓어요. 가로와 세로 100km까지 계산합니다.'
+          : '계산하지 못했습니다. 잠시 뒤 다시 그려 주세요.');
       }
     });
 

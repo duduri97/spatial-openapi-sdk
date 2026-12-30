@@ -5,6 +5,7 @@ import org.locationtech.jts.geom.Geometry;
 import org.locationtech.jts.io.WKBWriter;
 import org.springframework.jdbc.core.JdbcOperations;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.transaction.support.TransactionOperations;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -28,9 +29,13 @@ public class PostgisFeaturesWithin implements FeaturesWithin {
             )
             """.formatted(IN_BOX.formatted("ST_MakeEnvelope(:minLon, :minLat, :maxLon, :maxLat, 4326)"), INSIDE, IN_LAYER);
 
-    /** Each piece asks the index for its own small box. A point on a cut belongs to two pieces, hence DISTINCT. */
+    /**
+     * ST_Subdivide cuts where there are too many corners, and a long diagonal has only a few. ST_Segmentize adds some,
+     * so that it is cut as well. Each piece asks the index for its own small box.
+     * A point on a cut belongs to two pieces, hence DISTINCT.
+     */
     private static final String PIECES = """
-            WITH area AS MATERIALIZED (SELECT ST_Subdivide(ST_GeomFromWKB(:polygon, 4326), 128) AS g),
+            WITH area AS MATERIALIZED (SELECT ST_Subdivide(ST_Segmentize(ST_GeomFromWKB(:polygon, 4326), :edge), 128) AS g),
             hit AS MATERIALIZED (
                 SELECT DISTINCT f.id, f.layer_code FROM area JOIN spatial_features f ON %s AND %s WHERE %s
             )
@@ -48,11 +53,15 @@ public class PostgisFeaturesWithin implements FeaturesWithin {
             ORDER BY part, id
             """;
 
+    private static final int EDGES_PER_SIDE = 512;
+
     private final JdbcClient jdbc;
+    private final TransactionOperations transaction;
     private final boolean inPieces;
 
-    public PostgisFeaturesWithin(JdbcOperations jdbc, boolean inPieces) {
+    public PostgisFeaturesWithin(JdbcOperations jdbc, TransactionOperations transaction, boolean inPieces) {
         this.jdbc = JdbcClient.create(jdbc);
+        this.transaction = transaction;
         this.inPieces = inPieces;
     }
 
@@ -62,17 +71,24 @@ public class PostgisFeaturesWithin implements FeaturesWithin {
         List<FeatureRow> first = new ArrayList<>();
         var query = jdbc.sql((inPieces ? PIECES : WHOLE) + ANSWER)
                 .param("polygon", new WKBWriter().write(polygon)).param("layer", layer).param("limit", limit);
-        if (!inPieces) {
-            Envelope box = polygon.getEnvelopeInternal();
+        Envelope box = polygon.getEnvelopeInternal();
+        if (inPieces) {
+            query = query.param("edge", Math.max(box.getWidth(), box.getHeight()) / EDGES_PER_SIDE);
+        } else {
             query = query.param("minLon", box.getMinX()).param("maxLon", box.getMaxX())
                     .param("minLat", box.getMinY()).param("maxLat", box.getMaxY());
         }
-        query.query(rs -> {
-            if (rs.getInt("part") == 0) {
-                countByLayer.put(rs.getString("layer_code"), rs.getLong("n"));
-            } else {
-                first.add(FeatureRow.read(rs, first.size()));
-            }
+        var ready = query;
+        transaction.executeWithoutResult(status -> {
+            // PostgreSQL cannot guess how many points are inside, guesses high, and compiles the query for over 100 ms.
+            jdbc.sql("SET LOCAL jit = off").update();
+            ready.query(rs -> {
+                if (rs.getInt("part") == 0) {
+                    countByLayer.put(rs.getString("layer_code"), rs.getLong("n"));
+                } else {
+                    first.add(FeatureRow.read(rs, first.size()));
+                }
+            });
         });
         return new Found(countByLayer, first);
     }

@@ -1,8 +1,8 @@
 package io.github.duduri97.spatial.analysis;
 
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
-import org.springframework.web.server.ResponseStatusException;
 
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
@@ -15,19 +15,29 @@ public class AnalysisGate {
 
     static final int MAX_CONCURRENT = 2;
     static final int MAX_WAITING_QUEUE = 20;
-    private static final int MAX_WAIT_SECONDS = 10;
+    private static final long MAX_WAIT_MILLIS = 10_000;
 
     private final Semaphore running = new Semaphore(MAX_CONCURRENT, true);
     private final AtomicInteger inside = new AtomicInteger();
+    private final long maxWaitMillis;
+
+    @Autowired
+    public AnalysisGate() {
+        this(MAX_WAIT_MILLIS);
+    }
+
+    AnalysisGate(long maxWaitMillis) {
+        this.maxWaitMillis = maxWaitMillis;
+    }
 
     public <T> T run(Supplier<T> analysis) {
         if (inside.incrementAndGet() > MAX_CONCURRENT + MAX_WAITING_QUEUE) {
             inside.decrementAndGet();
-            throw new ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS, "Spatial analysis queue full (max 20)");
+            throw new AnalysisBusyException(HttpStatus.TOO_MANY_REQUESTS, "Too many analyses are waiting already. Try again shortly.");
         }
         try {
-            if (!running.tryAcquire(MAX_WAIT_SECONDS, TimeUnit.SECONDS)) {
-                throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "Spatial analysis is busy");
+            if (!running.tryAcquire(maxWaitMillis, TimeUnit.MILLISECONDS)) {
+                throw new AnalysisBusyException(HttpStatus.SERVICE_UNAVAILABLE, "Other analyses took too long. Try again shortly.");
             }
             try {
                 return analysis.get();
@@ -36,7 +46,7 @@ public class AnalysisGate {
             }
         } catch (InterruptedException ex) {
             Thread.currentThread().interrupt();
-            throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "Analysis interrupted");
+            throw new AnalysisBusyException(HttpStatus.SERVICE_UNAVAILABLE, "Analysis interrupted");
         } finally {
             inside.decrementAndGet();
         }

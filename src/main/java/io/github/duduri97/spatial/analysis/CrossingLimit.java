@@ -15,8 +15,8 @@ import java.util.List;
  */
 final class CrossingLimit implements SegmentIntersector {
 
-    private static final int MAX_CROSSINGS = 100_000;
-    private static final int MAX_PAIRS = 5_000_000;
+    private static final int MAX_CROSSINGS = 50_000;
+    private static final int MAX_PAIRS = 2_000_000;
 
     private final LineIntersector intersector = new RobustLineIntersector();
     private int crossings;

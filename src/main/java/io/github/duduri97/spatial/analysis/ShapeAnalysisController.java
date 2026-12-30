@@ -18,6 +18,7 @@ import tools.jackson.databind.ObjectMapper;
 import java.io.IOException;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.function.Function;
 
 /** Analysis of real shapes. Every shape is a GeoJSON geometry (or a Feature) in longitude and latitude. */
 @RestController
@@ -44,8 +45,7 @@ public class ShapeAnalysisController {
 
     @PostMapping("/measure")
     public Map<String, Object> measure(HttpServletRequest request) throws IOException {
-        JsonNode body = body(request);
-        return gate.run(() -> {
+        return answer(request, body -> {
             Geometry shape = GeoJsonShapes.read(body.get("geometry"), "geometry");
             Measured measured = calculator.measure(shape);
             Map<String, Object> answer = new LinkedHashMap<>();
@@ -60,9 +60,8 @@ public class ShapeAnalysisController {
 
     @PostMapping("/buffer")
     public Map<String, Object> buffer(HttpServletRequest request) throws IOException {
-        JsonNode body = body(request);
-        double meters = number(body, "distanceMeters", null, MIN_BUFFER_METERS, MAX_BUFFER_METERS);
-        return gate.run(() -> {
+        return answer(request, body -> {
+            double meters = number(body, "distanceMeters", null, MIN_BUFFER_METERS, MAX_BUFFER_METERS);
             Geometry wider = calculator.buffer(GeoJsonShapes.read(body.get("geometry"), "geometry"), meters);
             Measured measured = calculator.measureResult(wider);
             Map<String, Object> answer = new LinkedHashMap<>();
@@ -76,8 +75,7 @@ public class ShapeAnalysisController {
 
     @PostMapping("/overlay")
     public Map<String, Object> overlay(HttpServletRequest request) throws IOException {
-        JsonNode body = body(request);
-        return gate.run(() -> {
+        return answer(request, body -> {
             Overlaid overlaid = calculator.overlay(GeoJsonShapes.read(body.get("a"), "a"), GeoJsonShapes.read(body.get("b"), "b"));
             Geometry common = overlaid.intersection();
             Map<String, Object> answer = new LinkedHashMap<>();
@@ -91,10 +89,12 @@ public class ShapeAnalysisController {
 
     @PostMapping("/features-within")
     public Map<String, Object> featuresWithin(HttpServletRequest request) throws IOException {
-        JsonNode body = body(request);
-        String layer = layer(body);
-        double limit = number(body, "limit", (double) DEFAULT_FEATURES, 0, MAX_FEATURES);
-        return gate.run(() -> {
+        return answer(request, body -> {
+            String layer = layer(body);
+            double limit = number(body, "limit", (double) DEFAULT_FEATURES, 0, MAX_FEATURES);
+            if (limit != Math.rint(limit)) {
+                throw new IllegalArgumentException("limit must be a whole number");
+            }
             Geometry area = GeoJsonShapes.read(body.get("geometry"), "geometry");
             if (area.getDimension() != 2) {
                 throw new IllegalArgumentException("geometry must be a Polygon or MultiPolygon");
@@ -113,11 +113,16 @@ public class ShapeAnalysisController {
         });
     }
 
-    private JsonNode body(HttpServletRequest request) throws IOException {
-        byte[] bytes = request.getInputStream().readNBytes(MAX_BODY_BYTES + 1);
-        if (bytes.length > MAX_BODY_BYTES) {
+    /** Parsing is inside the gate too: a megabyte of JSON takes many times that in memory. */
+    private Map<String, Object> answer(HttpServletRequest request, Function<JsonNode, Map<String, Object>> analysis) throws IOException {
+        byte[] body = request.getInputStream().readNBytes(MAX_BODY_BYTES + 1);
+        if (body.length > MAX_BODY_BYTES) {
             throw new IllegalArgumentException("The request is larger than 1 MB");
         }
+        return gate.run(() -> analysis.apply(parse(body)));
+    }
+
+    private JsonNode parse(byte[] bytes) {
         try {
             JsonNode body = mapper.readTree(bytes);
             if (body != null && body.isObject()) {
@@ -142,10 +147,11 @@ public class ShapeAnalysisController {
         if ((value == null || value.isNull()) && otherwise != null) {
             return otherwise;
         }
-        if (value == null || !value.isNumber() || !(value.asDouble() >= least && value.asDouble() <= most)) {
+        double number = value == null ? Double.NaN : GeoJsonShapes.number(value);
+        if (!(number >= least && number <= most)) {
             throw new IllegalArgumentException(name + " must be a number from " + least + " to " + most);
         }
-        return value.asDouble();
+        return number;
     }
 
     private static double round(double value) {

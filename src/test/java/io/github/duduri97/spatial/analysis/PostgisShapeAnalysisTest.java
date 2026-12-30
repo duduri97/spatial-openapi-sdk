@@ -8,8 +8,10 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.locationtech.jts.geom.Geometry;
 import org.springframework.dao.QueryTimeoutException;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
+import org.springframework.transaction.support.TransactionOperations;
 
 import java.util.List;
 
@@ -24,10 +26,13 @@ class PostgisShapeAnalysisTest extends ShapeAnalysisApiTest {
 
     private final ShapeCalculator calculator = new ShapeCalculator(new CoordinateTransformService());
 
+    @Autowired
+    private TransactionOperations transaction;
+
     @Test
     void allWaysOfSearchingAgree() {
         assertThat(featuresWithin).isInstanceOf(PostgisFeaturesWithin.class);
-        List<FeaturesWithin> ways = List.of(new PlainFeaturesWithin(jdbc, 200_000), new PostgisFeaturesWithin(jdbc, false), new PostgisFeaturesWithin(jdbc, true));
+        List<FeaturesWithin> ways = List.of(new PlainFeaturesWithin(jdbc, 200_000), new PostgisFeaturesWithin(jdbc, transaction, false), new PostgisFeaturesWithin(jdbc, transaction, true));
         SHAPES.forEach((name, geoJson) -> {
             for (String layer : new String[]{LAYER, null}) {
                 List<FeaturesWithin.Found> found = ways.stream().map(way -> way.find(read(geoJson), layer, 500)).toList();

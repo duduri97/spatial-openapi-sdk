@@ -8,6 +8,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInstance;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
@@ -103,14 +104,16 @@ class ShapeAnalysisApiTest {
 
     @Test
     void aFeatureOnTheEdgeCounts() throws Exception {
-        JsonNode answer = ask("features-within", "{\"geometry\":" + NORTH_ZONE + "}");
+        JsonNode answer = ask("features-within", "{\"geometry\":" + NORTH_ZONE + ",\"layer\":\"LANDMARK\"}");
         assertThat(answer.get("matchedByLayer").get("LANDMARK").asInt()).isEqualTo(1);
         assertThat(answer.get("features").get(0).get("properties").get("name").asString()).isEqualTo("Seoul City Hall");
         assertThat(answer.get("features").get(0).get("geometry").get("coordinates").get(0).asDouble()).isEqualTo(126.978);
         assertThat(answer.get("areaSqm").asDouble()).isCloseTo(105_897.28, within(0.02));
 
         JsonNode countOnly = ask("features-within", "{\"geometry\":" + NORTH_ZONE + ",\"limit\":0,\"layer\":\"ALL\"}");
-        assertThat(countOnly.get("matched").asInt()).isEqualTo(1);
+        // Other tests may have left points here in a database that stays.
+        assertThat(countOnly.get("matched").asInt()).isPositive();
+        assertThat(countOnly.get("matchedByLayer").get("LANDMARK").asInt()).isEqualTo(1);
         assertThat(countOnly.get("features").size()).isZero();
         assertThat(countOnly.get("truncated").asBoolean()).isTrue();
     }
@@ -146,11 +149,25 @@ class ShapeAnalysisApiTest {
             "buffer | {\"geometry\":{\"type\":\"Point\",\"coordinates\":[127,37]},\"distanceMeters\":-5} | distanceMeters must be a number",
             "features-within | {\"geometry\":{\"type\":\"Point\",\"coordinates\":[127,37]}} | Polygon or MultiPolygon",
             "features-within | {\"geometry\":{\"type\":\"Point\",\"coordinates\":[127,37]},\"limit\":1001} | limit must be a number",
+            "features-within | {\"geometry\":{\"type\":\"Point\",\"coordinates\":[127,37]},\"limit\":1.9} | limit must be a whole number",
             "features-within | {\"geometry\":{\"type\":\"Point\",\"coordinates\":[127,37]},\"layer\":5} | layer must be a text"})
     void wrongRequestsGetAReason(String address, String body, String reason) throws Exception {
         send(address, body).andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("INVALID_ARGUMENT"))
                 .andExpect(jsonPath("$.message").value(containsString(reason)));
+    }
+
+    /** Jackson keeps such integers, and throws when asked for a double. */
+    @Test
+    void anIntegerOfFourHundredDigitsIsRefused() throws Exception {
+        String huge = "1" + "0".repeat(400), point = "{\"type\":\"Point\",\"coordinates\":[127,37]}";
+        for (String[] request : new String[][]{
+                {"measure", "{\"geometry\":{\"type\":\"Point\",\"coordinates\":[127," + huge + "]}}"},
+                {"buffer", "{\"geometry\":" + point + ",\"distanceMeters\":" + huge + "}"},
+                {"features-within", "{\"geometry\":" + NORTH_ZONE + ",\"limit\":" + huge + "}"},
+                {"features-within", "{\"geometry\":" + NORTH_ZONE + ",\"layer\":\"A\\u0000B\"}"}}) {
+            send(request[0], request[1]).andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("INVALID_ARGUMENT"));
+        }
     }
 
     @Test
@@ -170,12 +187,34 @@ class ShapeAnalysisApiTest {
 
     @ParameterizedTest
     @CsvSource(delimiter = '|', quoteCharacter = '`', value = {
-            "{\"type\":\"AREA_LENGTH\",\"lon1\":126.97,\"lat1\":37.56}",
-            "{\"type\":\"DISTANCE\",\"lon1\":999,\"lat1\":999,\"lon2\":0,\"lat2\":0}",
-            "{\"type\":\"INTERSECT_CHECK\",\"lon1\":126.97,\"lat1\":37.56,\"lon2\":126.98,\"lat2\":37.56,\"geometry\":{\"type\":\"Point\"}}",
-            "{\"type\":\"BUFFER\",\"lon1\":126.97,\"lat1\":37.56,\"radiusMeters\":5}"})
-    void theOldAddressNoLongerInventsAnswers(String body) throws Exception {
-        mockMvc.perform(post("/api/v1/analysis/execute").contentType(MediaType.APPLICATION_JSON).content(body)).andExpect(status().isBadRequest());
+            "{\"type\":\"AREA_LENGTH\",\"lon1\":126.97,\"lat1\":37.56} | lon2",
+            "{\"type\":\"DISTANCE\",\"lon1\":999,\"lat1\":999,\"lon2\":0,\"lat2\":0} | 180",
+            "{\"type\":\"INTERSECT_CHECK\",\"lon1\":126.97,\"lat1\":37.56,\"lon2\":126.98,\"lat2\":37.56,\"geometry\":{\"type\":\"Point\"}} | /openapi/v1/analysis",
+            "{\"type\":\"ERASE\",\"lon1\":126.97,\"lat1\":37.56} | Unsupported analysis type"})
+    void theOldAddressNoLongerInventsAnswers(String body, String reason) throws Exception {
+        mockMvc.perform(post("/api/v1/analysis/execute").contentType(MediaType.APPLICATION_JSON).content(body)).andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").value(containsString(reason)));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "{\"type\":\"BUFFER\",\"lon1\":126.98,\"lat1\":37.57,\"radiusMeters\":5}",
+            "{\"type\":\"DISTANCE\",\"lon1\":126.98,\"lat1\":37.57,\"lon2\":127,\"lat2\":37.6,\"radiusMeters\":5}",
+            "{\"type\":\"centroid\",\"lon1\":126.98,\"lat1\":37.57,\"lon2\":127,\"lat2\":37.6,\"geometry\":null}"})
+    void whatTheOldAddressTookBeforeStillWorks(String body) throws Exception {
+        mockMvc.perform(post("/api/v1/analysis/execute").contentType(MediaType.APPLICATION_JSON).content(body)).andExpect(status().isOk());
+    }
+
+    /** What is not one of the six types is neither kept nor repeated: 1,000 long ones used to fill the memory. */
+    @Test
+    void anUnknownTypeLeavesNothingBehind() throws Exception {
+        String body = "{\"type\":\"" + "x".repeat(100_000) + "\",\"lon1\":126.98,\"lat1\":37.57}";
+        String answer = mockMvc.perform(post("/api/v1/analysis/execute").header("X-Actor-Id", "unknown-type").contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isBadRequest()).andReturn().getResponse().getContentAsString();
+        assertThat(answer).hasSizeLessThan(500);
+        assertThat(mockMvc.perform(get("/api/v1/analysis/history").header("X-Actor-Id", "unknown-type")).andReturn().getResponse().getContentAsString()).isEqualTo("[]");
+        mockMvc.perform(post("/api/v1/analysis/execute").header("X-Actor-Id", "a".repeat(101)).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"type\":\"BUFFER\",\"lon1\":126.98,\"lat1\":37.57}")).andExpect(status().isBadRequest());
     }
 
     @Test

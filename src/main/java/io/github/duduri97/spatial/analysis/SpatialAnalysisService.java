@@ -30,6 +30,8 @@ public class SpatialAnalysisService {
 
     private static final GeometryFactory SHAPES = new GeometryFactory();
     private static final double EARTH_RADIUS_M = 6_371_008.8;
+    private static final List<String> OPERATIONS = List.of("BUFFER", "AREA_LENGTH", "DISTANCE", "BBOX_CLIP", "INTERSECT_CHECK", "CENTROID");
+    private static final int MAX_OWNER_LENGTH = 100;
     private static final double DEFAULT_RADIUS_M = 250.0;
     private static final int MAX_HISTORY = 1_000;
     private static final int MAX_HISTORY_PER_OWNER = 20;
@@ -78,15 +80,20 @@ public class SpatialAnalysisService {
         if (req == null || req.type() == null || req.type().isBlank()) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Analysis type is required");
         }
-        String jobId = "anls-" + UUID.randomUUID().toString().substring(0, 8);
         String op = req.type().trim().toUpperCase(Locale.ROOT);
+        if (!OPERATIONS.contains(op)) {
+            throw new IllegalArgumentException("Unsupported analysis type");
+        }
+        if (ownerId.length() > MAX_OWNER_LENGTH) {
+            throw new IllegalArgumentException("X-Actor-Id is too long");
+        }
+        String jobId = "anls-" + UUID.randomUUID().toString().substring(0, 8);
         Instant start = Instant.now();
         try {
             Map<String, Object> out = gate.run(() -> computeOperation(op, req));
             return remember(new AnalysisJobRecord(jobId, ownerId, op, "SUCCEEDED", out, start, Instant.now()));
-        } catch (ResponseStatusException | IllegalArgumentException ex) {
-            String reason = ex instanceof ResponseStatusException status ? status.getReason() : ex.getMessage();
-            remember(new AnalysisJobRecord(jobId, ownerId, op, "FAILED", Map.of("error", reason), start, Instant.now()));
+        } catch (AnalysisBusyException | IllegalArgumentException ex) {
+            remember(new AnalysisJobRecord(jobId, ownerId, op, "FAILED", Map.of("error", ex.getMessage()), start, Instant.now()));
             throw ex;
         }
     }
@@ -125,7 +132,7 @@ public class SpatialAnalysisService {
         }
         Map<String, Object> fresh = Map.of(
                 "status", "OK",
-                "operations", List.of("BUFFER", "AREA_LENGTH", "DISTANCE", "BBOX_CLIP", "INTERSECT_CHECK", "CENTROID"),
+                "operations", OPERATIONS,
                 "maxConcurrent", AnalysisGate.MAX_CONCURRENT,
                 "maxQueue", AnalysisGate.MAX_WAITING_QUEUE,
                 "cachedAt", Instant.now().toString()
@@ -136,7 +143,7 @@ public class SpatialAnalysisService {
 
     private Map<String, Object> computeOperation(String op, AnalysisRequest req) {
         Map<String, Object> res = new LinkedHashMap<>();
-        if (req.geometry() != null) {
+        if (req.geometry() != null && !req.geometry().isNull()) {
             throw new IllegalArgumentException("This address takes positions only. Send shapes to /openapi/v1/analysis");
         }
         requirePosition(req.lon1(), req.lat1(), "lon1 and lat1");
@@ -145,10 +152,7 @@ public class SpatialAnalysisService {
         }
         double lon2 = req.lon2() != null ? req.lon2() : 0;
         double lat2 = req.lat2() != null ? req.lat2() : 0;
-        double radius = req.radiusMeters() != null ? req.radiusMeters() : DEFAULT_RADIUS_M;
-        if (!(radius >= 10 && radius <= 50_000)) {
-            throw new IllegalArgumentException("radiusMeters must be between 10 and 50000");
-        }
+        double radius = Math.clamp(req.radiusMeters() != null ? req.radiusMeters() : DEFAULT_RADIUS_M, 10.0, 50_000.0);
 
         switch (op) {
             case "BUFFER" -> {
@@ -191,7 +195,7 @@ public class SpatialAnalysisService {
                 res.put("centroidLon", Math.round(((req.lon1() + lon2) / 2.0) * 1_000_000.0) / 1_000_000.0);
                 res.put("centroidLat", Math.round(((req.lat1() + lat2) / 2.0) * 1_000_000.0) / 1_000_000.0);
             }
-            default -> throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Unsupported analysis type: " + op);
+            default -> throw new IllegalStateException("Not one of OPERATIONS");
         }
         return res;
     }

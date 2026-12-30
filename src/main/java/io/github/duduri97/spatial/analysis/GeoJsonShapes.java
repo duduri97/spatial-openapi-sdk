@@ -30,7 +30,7 @@ final class GeoJsonShapes {
 
     static final int MAX_VERTICES = 10_000;
     /** Beyond this the transverse Mercator and web map projections stop being useful. */
-    private static final double MAX_LATITUDE = 85.0;
+    static final double MAX_LATITUDE = 85.0;
     private static final GeometryFactory SHAPES = new GeometryFactory(new PrecisionModel(), 4326);
 
     private final String name;
@@ -105,8 +105,8 @@ final class GeoJsonShapes {
                 || !position.get(0).isNumber() || !position.get(1).isNumber()) {
             throw invalid("needs positions of the form [longitude, latitude]");
         }
-        double lon = position.get(0).asDouble();
-        double lat = position.get(1).asDouble();
+        double lon = number(position.get(0));
+        double lat = number(position.get(1));
         if (!(Math.abs(lon) <= 180 && Math.abs(lat) <= MAX_LATITUDE)) {
             throw invalid("has a position out of range: longitude is -180 to 180, latitude -85 to 85");
         }
@@ -124,6 +124,11 @@ final class GeoJsonShapes {
 
     private IllegalArgumentException invalid(String problem) {
         return new IllegalArgumentException(name + " " + problem);
+    }
+
+    /** Infinity for what does not fit, like an integer of 400 digits: Jackson would throw. */
+    static double number(JsonNode number) {
+        return number.isNumber() ? number.asDouble(Double.POSITIVE_INFINITY) : Double.NaN;
     }
 
     private static String text(JsonNode node) {

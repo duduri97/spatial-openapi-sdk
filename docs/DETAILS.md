@@ -41,7 +41,7 @@ flowchart LR
 2. **OGC API - Features (Part 1 Core & Part 2 CRS) & OpenAPI 3.0**: `/openapi/ogc/collections/{id}/items`에서 `crs=EPSG:5179|5186|3857|4326` 동적 좌표 변환 및 `Content-Crs` 표준 헤더를 지원하며, `/v3/api-docs`와 `/swagger-ui.html`을 내장 제공합니다.
 3. **3D 로컬 원점 (`RTC lx, ly, lz`) 변환**: 대규모 투영좌표를 WebGL `Float32` 버퍼에 직접 업로드할 때 발생하는 정점 떨림(Jitter)을 막기 위해 기준점 상대 오프셋(`lx, ly, lz`)과 `Float32` 양자화 스텝(mm)을 계산합니다.
 4. **2단계 유량 제어 & 무잠금 배치 롤업**: 초당 **Token Bucket(`Retry-After`)** + 일일 Quota 제어와 `ConcurrentHashMap.merge` 기반 롤백 안전(`O(1)`) 배치 플러시로 동기 DB 병목과 로그 행 폭증을 동시에 제거했습니다.
-5. **순수 Java 좌표 변환 & 2단계 반경 검색**: 외부 네이티브 의존성 없이 `EPSG:4326/3857/5179/5186` 정·역변환과 BBox 선필터 + Haversine 정밀 반경 검색을 수행합니다.
+5. **좌표 변환과 주변 검색**: 외부 네이티브 의존성 없이 `EPSG:4326/3857/5179/5186` 정·역변환을 하고 PostGIS 결과와 비교해 시험합니다. 주변 검색은 PostGIS에서 `geography` 인덱스를 가까운 순서로 따라가며, 메모리 DB에서는 사각형으로 먼저 거른 뒤 거리를 계산합니다.
 6. **단일 원장 통합 인증 (`AES-256-GCM` + `HMAC Blind Index`) & 한시 권한 위임(`RoleProxy` / `CIDR`)**: 이메일 등 PII는 매번 다른 96-bit 랜덤 IV로 암호화(`v1:k1:...`)하면서 `HMAC-SHA256` Blind Index로 `O(1) UNIQUE` 조회를 유지하고, 권한 위임 시 자기위임 및 프록시 보유자의 연쇄 재위임(proxy-to-proxy)을 원천 차단합니다.
 
 ## 🔬 엔지니어링 Deep-Dive (Singleflight & Anti-Chained RoleProxy)
@@ -73,14 +73,14 @@ sequenceDiagram
 | Method | Path | 설명 |
 |---|---|---|
 | `GET` | `/swagger-ui.html` · `/v3/api-docs` | **OpenAPI 3.0.3 명세 및 인터랙티브 Swagger UI** |
-| `GET` | `/openapi/ogc/collections/{id}/items` | **OGC API - Features Part 1·2** 피처 조회 (`crs`, `bbox`, `Content-Crs` 헤더) |
+| `GET` | `/openapi/ogc/collections/{id}/items` | **OGC API - Features Part 1·2** 피처 조회 (`crs`, `bbox`, `Content-Crs` 헤더). 다음 쪽은 응답의 `next` 주소(`after`)로 이어 읽음 |
 | `GET` | `/openapi/v1/transform/local-origin` | **3D 로컬 원점(`RTC lx, ly, lz`) 변환 및 `Float32` 양자화 오차(mm) 분석** |
 | `GET` | `/openapi/v1/transform` | 좌표계 변환 (`EPSG:4326` / `3857` / `5179` / `5186`) |
-| `GET` | `/openapi/v1/features/geojson` | 레이어/BBox 기준 RFC 7946 GeoJSON 조회 |
-| `GET` | `/openapi/v1/features/nearby` | 중심 좌표 기준 반경(m) 내 공간 피처 검색 |
+| `GET` | `/openapi/v1/features/geojson` | 레이어/BBox 기준 RFC 7946 GeoJSON 조회. 기본 1,000건·최대 5,000건, 잘리면 `truncated: true` |
+| `GET` | `/openapi/v1/features/nearby` | 중심 좌표에서 가까운 순서대로 검색. 기본 100건·최대 1,000건, 잘리면 `truncated: true` |
 | `GET` | `/openapi/v1/published-layers/{layer}/geojson` | `spatial-data-qa` 검수 통과 안전구역 배포본 조회 |
 | `GET` · `POST` | `/openapi/v1/subsurface/corridors` · `/cross-section` | **`EPSG:5186` 지하 매설관로 종단면(`Chainage`·심도) 및 평행 굴착 복도 버퍼(`denom=0` 사각지대 제거) 이격 경보** |
-| `GET` | `/openapi/v1/features/export` | **힙 상한 보장 청크 스트리밍 내보내기(`NDJSON`/`CSV`, `CWE-113`·`CWE-190` 방어)** |
+| `GET` | `/openapi/v1/features/export` | **2,000건씩 읽는 스트리밍 내보내기(`NDJSON`/`CSV`, `CWE-113` 방어)**. 최대 200만 행, 동시에 8개까지(넘으면 `503`) |
 | `GET` | `/geoserver/spatial/wms` | **`Singleflight` 스탬피드 병합(`COALESCED_HIT`) · 레이어별 Epoch · `ETag`(`304`) · `stale-if-error` OGC WMS** |
 | `POST` | `/api/v1/layers/{layer}/invalidate` | `spatial-data-qa` 배포·롤백 시 WMS 타일 캐시 즉시 무효화 웹훅 |
 | `GET` | `/api/v1/wms/cache-stats` | WMS 타일 캐시 히트율·304 응답 수·리비전 에포크 조회 |

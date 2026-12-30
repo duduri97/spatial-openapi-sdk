@@ -8,7 +8,20 @@ All notable changes to `spatial-openapi-sdk` will be documented in this file.
 - **PostGIS vector tiles** at `GET /tiles/v2/{z}/{x}/{y}.mvt` (profile `postgis`): GiST lookup and `ST_AsMVT` from zoom 13, a pre-aggregated overview table up to zoom 12.
 - Reproducible benchmark on 1,000,000 synthetic points ([results](docs/POSTGIS_TILE_BENCHMARK.md)), run by the `PostGIS tile benchmark` workflow.
 
+- Feature query benchmark on 1,000,000 points, before and after ([results](docs/FEATURE_QUERY_BENCHMARK.md)).
+
+### Changed
+- OGC items, GeoJSON, nearby and export read a bounded number of rows instead of loading every match.
+- OGC `next` links continue after the last id (`after`). `offset` still works. `numberMatched` is left out on `after` pages.
+- `GET /openapi/v1/features/geojson` returns 1,000 features by default (`limit` up to 5,000) and `nearby` the nearest 100 (up to 1,000). Both say `truncated` when there was more.
+- Nearby search walks a `geography` GiST index with the `postgis` profile.
+- Exports are read in chunks of 2,000 rows without holding a connection, at most 2,000,000 rows and 8 at a time (`503` with `Retry-After` beyond that).
+- Longitude and latitude from coordinate transforms have 8 decimals instead of 6.
+
 ### Fixed
+- OGC `next` links lost `bbox` and `layer`, so later pages answered a different question.
+- Downloads longer than 30 seconds were cut off after a `200`.
+- Coordinate tests expected values up to 36 m off and tolerated 50-60 m. Now 1 mm (1 cm for Ulleung and Dokdo), also checked against PostGIS.
 - Docs: API keys are stored as SHA-256 hashes, not encrypted. Request coalescing is asserted for 24 callers, not 32.
 
 ## [2.0.0] - 2026-12-03

@@ -114,9 +114,9 @@
         featureProjection: 'EPSG:3857'
       });
       vectorSource.addFeatures(features);
-      if (geojson.truncated) {
-        document.getElementById('transformOut').textContent = `점이 많아 처음 ${geojson.count}개만 표시했습니다.`;
-      }
+      document.getElementById('transformOut').textContent = geojson.truncated
+        ? `점이 많아 처음 ${geojson.count}개만 표시했습니다.`
+        : `점 ${geojson.count}개를 표시했습니다.`;
     }
 
     document.getElementById('loadBtn').addEventListener('click', loadGeoJson);

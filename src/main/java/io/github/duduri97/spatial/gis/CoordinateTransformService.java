@@ -55,7 +55,10 @@ public class CoordinateTransformService {
 
         double[] wgs84 = toWgs84(x, y, from);
         double[] target = fromWgs84(wgs84[0], wgs84[1], to);
-        return new Point2D(round6(target[0]), round6(target[1]), to);
+        // Six decimals of a degree are up to 5.6 cm apart, eight are half a millimetre. Metres keep six.
+        return "EPSG:4326".equals(to)
+                ? new Point2D(round8(target[0]), round8(target[1]), to)
+                : new Point2D(round6(target[0]), round6(target[1]), to);
     }
 
     /**
@@ -266,5 +269,9 @@ public class CoordinateTransformService {
 
     private double round6(double v) {
         return Math.round(v * 1_000_000.0) / 1_000_000.0;
+    }
+
+    private double round8(double v) {
+        return Math.round(v * 100_000_000.0) / 100_000_000.0;
     }
 }

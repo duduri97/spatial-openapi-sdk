@@ -1,6 +1,8 @@
 package io.github.duduri97.spatial.gis;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -22,30 +24,34 @@ class CoordinateTransformServiceTest {
         assertThat(back.y()).isCloseTo(37.5665, within(0.0001));
     }
 
-    @Test
-    void roundTripWgs84ToEpsg5179AndBack() {
-        // Seoul City Hall in EPSG:5179 is approximately (953931, 1952053)
-        var utmk = service.transform(126.9780, 37.5665, "EPSG:4326", "EPSG:5179");
-        assertThat(utmk.crs()).isEqualTo("EPSG:5179");
-        assertThat(utmk.x()).isCloseTo(953931.0, within(50.0));
-        assertThat(utmk.y()).isCloseTo(1952053.0, within(50.0));
+    /** Expected values: Krueger series of order 6 on GRS80, checked against PostGIS in PostgisFeatureQueryTest. */
+    @ParameterizedTest(name = "{0} {1}")
+    @CsvSource({
+            "EPSG:5179, Seoul City Hall, 126.9780, 37.5665,  953901.165, 1952032.081, 0.001",
+            "EPSG:5179, Busan,           129.0756, 35.1796, 1143467.380, 1688281.982, 0.001",
+            "EPSG:5179, Jeju,            126.5312, 33.4996,  910010.546, 1501279.789, 0.001",
+            "EPSG:5179, Baengnyeong,     124.7100, 37.9600,  754888.673, 1999234.440, 0.001",
+            "EPSG:5179, Ulleung,         130.9057, 37.4845, 1301138.678, 1948256.828, 0.01",
+            "EPSG:5179, Dokdo,           131.8695, 37.2426, 1387643.541, 1924925.727, 0.01",
+            "EPSG:5186, Seoul City Hall, 126.9780, 37.5665,  198056.367,  551885.031, 0.001",
+            "EPSG:5186, Busan,           129.0756, 35.1796,  389076.804,  288993.756, 0.001",
+            "EPSG:5186, Jeju,            126.5312, 33.4996,  156437.520,  100758.481, 0.001",
+            "EPSG:5186, Baengnyeong,     124.7100, 37.9600,   -1258.702,  598034.852, 0.001",
+            "EPSG:5186, Ulleung,         130.9057, 37.4845,  545504.597,  549956.439, 0.01",
+            "EPSG:5186, Dokdo,           131.8695, 37.2426,  632201.536,  527067.034, 0.01"
+    })
+    void convertsKoreanCoordinatesToTheMillimetreAndBack(
+            String crs, String place, double lon, double lat, double x, double y, double metres) {
+        var there = service.transform(lon, lat, "EPSG:4326", crs);
+        assertThat(there.crs()).isEqualTo(crs);
+        assertThat(there.x()).isCloseTo(x, within(metres));
+        assertThat(there.y()).isCloseTo(y, within(metres));
 
-        var back = service.transform(utmk.x(), utmk.y(), "EPSG:5179", "EPSG:4326");
-        assertThat(back.x()).isCloseTo(126.9780, within(0.0001));
-        assertThat(back.y()).isCloseTo(37.5665, within(0.0001));
-    }
-
-    @Test
-    void roundTripWgs84ToEpsg5186AndBack() {
-        // Seoul City Hall in EPSG:5186 (Central Belt 2010, lon0=127, FE=200000, FN=600000) is ~(198055, 551883)
-        var central = service.transform(126.9780, 37.5665, "EPSG:4326", "EPSG:5186");
-        assertThat(central.crs()).isEqualTo("EPSG:5186");
-        assertThat(central.x()).isCloseTo(198055.0, within(60.0));
-        assertThat(central.y()).isCloseTo(551883.0, within(60.0));
-
-        var back = service.transform(central.x(), central.y(), "EPSG:5186", "EPSG:4326");
-        assertThat(back.x()).isCloseTo(126.9780, within(0.0001));
-        assertThat(back.y()).isCloseTo(37.5665, within(0.0001));
+        // Eight decimals of a degree are 0.6 mm at most, and x, y above are rounded to 1 mm.
+        double degrees = (metres + 0.002) / 88_000;
+        var back = service.transform(x, y, crs, "EPSG:4326");
+        assertThat(back.x()).isCloseTo(lon, within(degrees));
+        assertThat(back.y()).isCloseTo(lat, within(degrees));
     }
 
     @Test

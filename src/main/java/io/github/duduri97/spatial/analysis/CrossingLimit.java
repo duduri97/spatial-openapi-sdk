@@ -29,7 +29,7 @@ final class CrossingLimit implements SegmentIntersector {
         CrossingLimit limit = new CrossingLimit();
         new MCIndexNoder(limit).computeNodes(lines);
         if (limit.isDone()) {
-            throw new IllegalArgumentException("The shape is too complex here: its lines cross each other too often");
+            throw new IllegalArgumentException("The shape is too complex here: its lines cross or lie close together too often");
         }
     }
 

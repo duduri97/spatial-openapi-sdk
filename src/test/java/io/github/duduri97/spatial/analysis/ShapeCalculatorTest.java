@@ -75,6 +75,8 @@ class ShapeCalculatorTest {
             "[127,37],[127.003,37.003],[127.003,37],[127,37.003],[127,37] | 3000",
             "[127,37],[127.003,37.003],[127.003,37],[127,37.003],[127,37] | 10000",
             "[126.9999925,37],[127.0000003,37.000001],[126.9999947,36.9999995],[126.9999925,37] | 1000",
+            "[127.00041,37.00032],[127.00084,37.00022],[127.00072,37.00018],[127.00041,37.00032],[127.00063,37.00031],[127.00084,37.00015],[127.00041,37.00032] | 2916",
+            "[127,37],[127,37],[127.003,37],[127.003,37.003],[127,37],[127,37] | 3000",
             "[127,37],[127.01,37],[127,37] | 2000",
             "[127,37],[127.01,37.01] | 50"})
     void theBufferOfALineIsNeverSmallerThanACircle(String positions, double meters) {
@@ -91,15 +93,57 @@ class ShapeCalculatorTest {
     void manyPartsAndCloseZigzagsAreRefusedSoon() {
         String row = IntStream.range(0, 10_000).mapToObj(i -> "[" + (127 + i * 0.000089) + ",0]").collect(Collectors.joining(","));
         assertTimeout(Duration.ofSeconds(5), () -> assertThatThrownBy(() -> calculator.buffer(
-                shape("{\"type\":\"MultiPoint\",\"coordinates\":[" + row + "]}"), 1)).hasMessageContaining("500 separate parts"));
+                shape("{\"type\":\"MultiPoint\",\"coordinates\":[" + row + "]}"), 1)).hasMessageContaining("too many corners"));
         for (double length : new double[]{0.008, 0.03}) {
             Geometry a = shape(zigzag(0, length)), b = shape(zigzag(-0.0011, length));
             assertTimeout(Duration.ofSeconds(5), () -> assertThatThrownBy(() -> calculator.overlay(a, b)).hasMessageContaining("too complex"));
         }
     }
 
+    /** A zigzag whose lines all lie within one grid cell: no crossing before rounding, all of them after it. */
+    @Test
+    void linesWithinOneGridCellAreRefusedSoon() {
+        String lines = IntStream.range(0, 4_000).mapToObj(i -> "[" + (127 + (i % 4 == 0 || i % 4 == 3 ? -1 : 1) * (0.001 + i / 2 * 1e-7)) + "," + (37 + i / 2 * 1e-13) + "]")
+                .collect(Collectors.joining(",", "{\"type\":\"LineString\",\"coordinates\":[", "]}"));
+        assertTimeout(Duration.ofSeconds(5), () -> assertThatThrownBy(() -> calculator.overlay(shape(lines), shape(box(126.6, 36.6, 127.4, 37.4))))
+                .hasMessageContaining("too complex"));
+    }
+
+    /** Every one of 1,000 points is equally far from every edge of the circle around them. */
+    @Test
+    void shapesThatAreEverywhereEquallyFarApartAreMeasuredSoon() {
+        String points = IntStream.range(0, 1_000).mapToObj(i -> "[" + (127 + i % 100 * 1e-9) + "," + (37 + i / 100 * 1e-9) + "]")
+                .collect(Collectors.joining(",", "{\"type\":\"MultiPoint\",\"coordinates\":[", "]}"));
+        String circle = IntStream.range(0, 5_000).mapToObj(i -> "[" + (127 + 0.01 * Math.cos(i * 1.2e-3) / Math.cos(Math.toRadians(37))) + "," + (37 + 0.01 * Math.sin(i * 1.2e-3)) + "]")
+                .collect(Collectors.joining(",", "{\"type\":\"LineString\",\"coordinates\":[", "]}"));
+        assertTimeout(Duration.ofSeconds(10), () -> assertThat(calculator.overlay(shape(points), shape(circle)).distanceMeters()).isBetween(1_100.0, 1_115.0));
+    }
+
+    @Test
+    void aThousandIslandsHaveABuffer() {
+        String islands = IntStream.range(0, 1_000).mapToObj(i -> box(127 + i % 40 * 0.002, 37 + i / 40 * 0.002, 127.0005 + i % 40 * 0.002, 37.0005 + i / 40 * 0.002))
+                .map(polygon -> polygon.substring(polygon.indexOf("[[["), polygon.lastIndexOf(']') + 1))
+                .collect(Collectors.joining(",", "{\"type\":\"MultiPolygon\",\"coordinates\":[", "]}"));
+        Geometry shape = shape(islands), buffer = calculator.buffer(shape, 10);
+        assertThat(buffer.getNumGeometries()).isEqualTo(1_000);
+        assertThat(buffer.contains(shape)).isTrue();
+        assertThat(IsValidOp.isValid(buffer)).isTrue();
+        assertThat(Stream.of(buffer.getCoordinates())).allMatch(c -> ShapeCalculator.GRID.makePrecise(c.x) == c.x && ShapeCalculator.GRID.makePrecise(c.y) == c.y);
+        assertThat(calculator.buffer(shape, 100).getNumGeometries()).isEqualTo(1);
+    }
+
+    @Test
+    void aBufferEndsBeforeLatitude85() {
+        assertThatThrownBy(() -> calculator.buffer(shape("{\"type\":\"Point\",\"coordinates\":[10,84.99]}"), 5_000)).hasMessageContaining("latitude 85");
+    }
+
     @Test
     void aPointOnASlantedEdgeHasAnIntersection() {
+        Overlaid tiny = calculator.overlay(
+                shape("{\"type\":\"Polygon\",\"coordinates\":[[[127.00000008483234,37.00000002599824],[127.00000003653906,37.00000007939159],[127.00000009767142,37.000000004153044],[127.00000008483234,37.00000002599824]]]}"),
+                shape("{\"type\":\"Polygon\",\"coordinates\":[[[127.00000008154736,37.00000005401271],[127.00000005553935,37.000000011307996],[127.00000002305353,37.00000000939656],[127.00000008154736,37.00000005401271]]]}"));
+        assertThat(tiny.intersects()).isTrue();
+        assertThat(tiny.intersection().isEmpty()).isFalse();
         for (int i = 1; i < 200; i++) {
             Geometry triangle = shape("{\"type\":\"Polygon\",\"coordinates\":[[[127,37],[127.0007,37.0003],[127,37.001],[127,37]]]}");
             double part = i / 200.0;

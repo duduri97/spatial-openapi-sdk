@@ -8,7 +8,10 @@ import org.locationtech.jts.geom.GeometryFactory;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.web.server.ResponseStatusException;
-import tools.jackson.databind.JsonNode;
+import tools.jackson.core.JsonParser;
+import tools.jackson.databind.DeserializationContext;
+import tools.jackson.databind.ValueDeserializer;
+import tools.jackson.databind.annotation.JsonDeserialize;
 
 import java.time.Instant;
 import java.util.ArrayDeque;
@@ -56,8 +59,17 @@ public class SpatialAnalysisService {
             Double lon2,
             Double lat2,
             Double radiusMeters,
-            JsonNode geometry
+            @JsonDeserialize(using = Present.class) Boolean geometry
     ) {
+    }
+
+    /** Notices a value without keeping it: this address does not limit how much is sent. */
+    static class Present extends ValueDeserializer<Boolean> {
+        @Override
+        public Boolean deserialize(JsonParser parser, DeserializationContext context) {
+            parser.skipChildren();
+            return true;
+        }
     }
 
     public record AnalysisJobRecord(
@@ -143,7 +155,7 @@ public class SpatialAnalysisService {
 
     private Map<String, Object> computeOperation(String op, AnalysisRequest req) {
         Map<String, Object> res = new LinkedHashMap<>();
-        if (req.geometry() != null && !req.geometry().isNull()) {
+        if (req.geometry() != null) {
             throw new IllegalArgumentException("This address takes positions only. Send shapes to /openapi/v1/analysis");
         }
         requirePosition(req.lon1(), req.lat1(), "lon1 and lat1");

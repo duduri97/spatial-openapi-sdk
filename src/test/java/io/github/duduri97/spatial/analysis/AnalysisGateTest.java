@@ -1,5 +1,6 @@
 package io.github.duduri97.spatial.analysis;
 
+import io.github.duduri97.spatial.common.GlobalExceptionHandler;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpStatus;
 
@@ -54,6 +55,14 @@ class AnalysisGateTest {
             assertThat(most.get()).isEqualTo(2);
         }
         assertThat(gate.<String>run(() -> "free again")).isEqualTo("free again");
+    }
+
+    @Test
+    void theAnswerSaysWhenToComeBack() {
+        var answer = new GlobalExceptionHandler().handleBusyAnalysis(new AnalysisBusyException(HttpStatus.TOO_MANY_REQUESTS, "busy"));
+        assertThat(answer.getStatusCode()).isEqualTo(HttpStatus.TOO_MANY_REQUESTS);
+        assertThat(answer.getHeaders().getFirst("Retry-After")).isEqualTo("5");
+        assertThat(answer.getBody()).containsEntry("code", "ANALYSIS_BUSY").containsEntry("message", "busy");
     }
 
     @Test

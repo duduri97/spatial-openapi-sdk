@@ -3,10 +3,14 @@ package io.github.duduri97.spatial.analysis;
 import io.github.duduri97.spatial.gis.CoordinateTransformService;
 import io.github.duduri97.spatial.gis.CoordinateTransformService.LocalPlane;
 import org.locationtech.jts.geom.Coordinate;
+import org.locationtech.jts.geom.CoordinateArrays;
+import org.locationtech.jts.geom.CoordinateFilter;
 import org.locationtech.jts.geom.CoordinateSequence;
 import org.locationtech.jts.geom.Envelope;
 import org.locationtech.jts.geom.Geometry;
+import org.locationtech.jts.geom.GeometryComponentFilter;
 import org.locationtech.jts.geom.LineString;
+import org.locationtech.jts.geom.Point;
 import org.locationtech.jts.geom.PrecisionModel;
 import org.locationtech.jts.geom.util.GeometryTransformer;
 import org.locationtech.jts.noding.SegmentString;
@@ -16,8 +20,13 @@ import org.locationtech.jts.operation.buffer.BufferOp;
 import org.locationtech.jts.operation.buffer.BufferParameters;
 import org.locationtech.jts.operation.distance.IndexedFacetDistance;
 import org.locationtech.jts.operation.overlayng.OverlayNG;
+import org.locationtech.jts.operation.overlayng.OverlayNGRobust;
 import org.locationtech.jts.operation.relateng.RelateNG;
 import org.locationtech.jts.operation.relateng.RelatePredicate;
+import org.locationtech.jts.operation.union.CascadedPolygonUnion;
+import org.locationtech.jts.operation.union.UnaryUnionOp;
+import org.locationtech.jts.operation.union.UnionStrategy;
+import org.locationtech.jts.operation.valid.IsValidOp;
 import org.locationtech.jts.precision.GeometryPrecisionReducer;
 import org.springframework.stereotype.Component;
 
@@ -43,8 +52,13 @@ public class ShapeCalculator {
     private static final double MAX_EDGE_METERS = 1_000;
     private static final int MAX_PLANE_POINTS = 50_000;
     private static final int MAX_RESULT_POINTS = 200_000;
-    /** The time for a buffer grows with the square of this: 500 separate points take about a second. */
-    private static final int MAX_BUFFER_PARTS = 500;
+    /** JTS compares every ring of a buffer with all the others: rings times corners. */
+    private static final long MAX_RING_WORK = 20_000_000;
+    /** Up to here all parts at once are faster, above it one after the other. */
+    private static final long MAX_WORK_AT_ONCE = 5_000_000;
+    private static final int EDGES_AT_ONCE = 8;
+    /** For the two steps that go part by part, and so can be stopped. */
+    private static final long MAX_NANOS = 2_000_000_000;
     /** 16 straight pieces per quarter circle: the area of a circle comes out 0.16% too small. */
     private static final BufferParameters ROUND = new BufferParameters(16);
 
@@ -71,23 +85,39 @@ public class ShapeCalculator {
     public Geometry buffer(Geometry shape, double meters) {
         checkExtent(shape.getEnvelopeInternal(), meters);
         LocalPlane plane = planeAround(shape.getEnvelopeInternal());
-        Geometry flat = cutLoops(toMeters(shape, plane, MAX_PLANE_POINTS));
-        @SuppressWarnings("unchecked")
-        List<SegmentString> outline = new BufferCurveSetBuilder(flat, meters, flat.getPrecisionModel(), ROUND).getCurves();
-        if (outline.size() > MAX_BUFFER_PARTS) {
-            throw new IllegalArgumentException("A buffer takes at most " + MAX_BUFFER_PARTS + " separate parts and holes");
+        List<Geometry> parts = parts(toMeters(shape, plane, MAX_PLANE_POINTS));
+        List<SegmentString> outlines = new ArrayList<>();
+        for (Geometry part : parts) {
+            @SuppressWarnings("unchecked")
+            List<SegmentString> rings = new BufferCurveSetBuilder(part, meters, part.getPrecisionModel(), ROUND).getCurves();
+            outlines.addAll(rings);
+            long corners = rings.stream().mapToLong(SegmentString::size).sum();
+            if (rings.size() > 1 && rings.size() * corners > MAX_RING_WORK) {
+                throw new IllegalArgumentException("The shape is too complex here: too many holes for a buffer");
+            }
         }
-        if (outline.stream().mapToLong(SegmentString::size).sum() > MAX_RESULT_POINTS) {
+        long allCorners = outlines.stream().mapToLong(SegmentString::size).sum();
+        if (allCorners > MAX_RESULT_POINTS) {
             throw new IllegalArgumentException("The shape is too complex here: its buffer has too many corners");
         }
-        CrossingLimit.check(outline);
-        Geometry wider = toLonLat(new BufferOp(flat, ROUND).getResultGeometry(meters), plane);
+        CrossingLimit.check(outlines);
+        PointByPoint toLonLat = new PointByPoint(plane::toLonLat, MAX_EDGE_METERS, MAX_RESULT_POINTS);
+        List<Geometry> buffers = new ArrayList<>();
+        long start = System.nanoTime();
+        if (outlines.size() * allCorners <= MAX_WORK_AT_ONCE) {
+            parts = List.of(shape.getFactory().buildGeometry(parts));
+        }
+        for (Geometry part : parts) {
+            checkTime(start);
+            buffers.add(toLonLat.transform(new BufferOp(part, ROUND).getResultGeometry(meters)));
+        }
+        Geometry wider = eachOnGrid(buffers.size() == 1 ? buffers.getFirst() : union(buffers, start));
         Envelope there = wider.getEnvelopeInternal();
         if (there.getMinX() < -180 || there.getMaxX() > 180
                 || Math.max(-there.getMinY(), there.getMaxY()) > GeoJsonShapes.MAX_LATITUDE) {
             throw new IllegalArgumentException("The buffer would cross the 180th meridian or latitude 85");
         }
-        return GeometryPrecisionReducer.reduce(wider, GRID);
+        return wider;
     }
 
     public Overlaid overlay(Geometry a, Geometry b) {
@@ -95,13 +125,15 @@ public class ShapeCalculator {
         both.expandToInclude(b.getEnvelopeInternal());
         checkExtent(both, 0);
         CrossingLimit.check(lines(a, b));
+        // The overlay puts everything on the grid first, and lines closer than a cell then meet at every corner.
+        CrossingLimit.check(lines(onGrid(a), onGrid(b)));
         if (RelateNG.relate(a, b, RelatePredicate.intersects())) {
             Geometry common = OverlayNG.overlay(a, b, OverlayNG.INTERSECTION, GRID);
             // A point on a slanted edge may be next to that edge after both are put on the grid.
             return new Overlaid(true, 0, common.isEmpty() ? OverlayNG.overlay(a, b, OverlayNG.INTERSECTION) : common);
         }
         LocalPlane plane = planeAround(both);
-        double meters = IndexedFacetDistance.distance(toMeters(a, plane, MAX_PLANE_POINTS), toMeters(b, plane, MAX_PLANE_POINTS));
+        double meters = distance(toMeters(a, plane, MAX_PLANE_POINTS), toMeters(b, plane, MAX_PLANE_POINTS));
         return new Overlaid(false, meters, a.getFactory().createEmpty(-1));
     }
 
@@ -143,35 +175,96 @@ public class ShapeCalculator {
         return lines;
     }
 
+    private static Geometry onGrid(Geometry shape) {
+        Geometry copy = shape.copy();
+        copy.apply((CoordinateFilter) GRID::makePrecise);
+        copy.geometryChanged();
+        return copy;
+    }
+
     /**
-     * JTS 1.20 buffers a line that ends where it began as if it were a ring, and with a distance larger than the line
-     * parts of the result go missing. In two halves it is an ordinary line, and the result is the same shape.
+     * For two shapes that are apart. IndexedFacetDistance on both at once queues pairs of edges, and for shapes that are
+     * everywhere equally far apart that is all pairs: a gigabyte. A few edges at a time need next to nothing.
      */
-    private static Geometry cutLoops(Geometry flat) {
-        if (flat.getDimension() != 1) {
-            return flat;
-        }
-        List<LineString> open = new ArrayList<>();
-        for (int i = 0; i < flat.getNumGeometries(); i++) {
-            LineString line = (LineString) flat.getGeometryN(i);
-            if (line.isClosed()) {
-                Coordinate[] all = line.getCoordinates();
-                int half = all.length / 2;
-                open.add(flat.getFactory().createLineString(Arrays.copyOfRange(all, 0, half + 1)));
-                open.add(flat.getFactory().createLineString(Arrays.copyOfRange(all, half, all.length)));
-            } else {
-                open.add(line);
+    private static double distance(Geometry a, Geometry b) {
+        long start = System.nanoTime();
+        boolean aIsLarger = a.getNumPoints() > b.getNumPoints();
+        IndexedFacetDistance larger = new IndexedFacetDistance(aIsLarger ? a : b);
+        double[] nearest = {Double.POSITIVE_INFINITY};
+        (aIsLarger ? b : a).apply((GeometryComponentFilter) part -> {
+            if (!(part instanceof LineString || part instanceof Point)) {
+                return;
+            }
+            Coordinate[] all = part.getCoordinates();
+            for (int i = 0; i == 0 || i < all.length - 1; i += EDGES_AT_ONCE) {
+                checkTime(start);
+                Geometry some = all.length == 1 ? part
+                        : part.getFactory().createLineString(Arrays.copyOfRange(all, i, Math.min(all.length, i + EDGES_AT_ONCE + 1)));
+                nearest[0] = Math.min(nearest[0], larger.distance(some));
+            }
+        });
+        return nearest[0];
+    }
+
+    /** Polygon by polygon. All at once, JTS needs 19 seconds for 1,500 circles in a row: its index of corners becomes a list. */
+    private static Geometry eachOnGrid(Geometry polygons) {
+        List<Geometry> reduced = new ArrayList<>();
+        for (int i = 0; i < polygons.getNumGeometries(); i++) {
+            Geometry one = GeometryPrecisionReducer.reduce(polygons.getGeometryN(i), GRID);
+            // Nothing is left of a sliver thinner than a grid cell.
+            for (int k = 0; !one.isEmpty() && k < one.getNumGeometries(); k++) {
+                reduced.add(one.getGeometryN(k));
             }
         }
-        return flat.getFactory().createMultiLineString(open.toArray(LineString[]::new));
+        Geometry all = polygons.getFactory().buildGeometry(reduced);
+        // Two polygons with less than a grid cell between them may touch now.
+        return IsValidOp.isValid(all) ? all : UnaryUnionOp.union(reduced);
+    }
+
+    /** Two by two, so it can be stopped in between. */
+    private static Geometry union(List<Geometry> polygons, long start) {
+        return CascadedPolygonUnion.union(polygons, new UnionStrategy() {
+            @Override
+            public Geometry union(Geometry a, Geometry b) {
+                checkTime(start);
+                return OverlayNGRobust.overlay(a, b, OverlayNG.UNION);
+            }
+
+            @Override
+            public boolean isFloatingPrecision() {
+                return true;
+            }
+        });
+    }
+
+    private static void checkTime(long start) {
+        if (System.nanoTime() - start > MAX_NANOS) {
+            throw new IllegalArgumentException("The shape is too complex here: the calculation takes too long");
+        }
+    }
+
+    /**
+     * The points, lines or polygons of a shape. JTS 1.20 buffers a line that ends where it began as if it were a ring,
+     * and with a distance larger than the line parts of the result go missing. So its first edge becomes a part of its
+     * own: what is left cannot be closed.
+     */
+    private static List<Geometry> parts(Geometry flat) {
+        List<Geometry> parts = new ArrayList<>();
+        for (int i = 0; i < flat.getNumGeometries(); i++) {
+            Geometry part = flat.getGeometryN(i);
+            if (part instanceof LineString line && line.isClosed()) {
+                Coordinate[] all = CoordinateArrays.removeRepeatedPoints(line.getCoordinates());
+                parts.add(flat.getFactory().createLineString(Arrays.copyOfRange(all, 0, 2)));
+                parts.add(flat.getFactory().createLineString(Arrays.copyOfRange(all, 1, all.length)));
+            } else {
+                parts.add(part);
+            }
+        }
+        return parts;
     }
 
     private static Geometry toMeters(Geometry shape, LocalPlane plane, int maxPoints) {
         return new PointByPoint(plane::toMeters, MAX_EDGE_METERS / METERS_PER_DEGREE, maxPoints).transform(shape);
-    }
-
-    private static Geometry toLonLat(Geometry flat, LocalPlane plane) {
-        return new PointByPoint(plane::toLonLat, MAX_EDGE_METERS, MAX_RESULT_POINTS).transform(flat);
     }
 
     private interface Projection {

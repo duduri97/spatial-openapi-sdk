@@ -13,6 +13,7 @@ import javax.sql.DataSource;
 @Configuration
 class FeaturesWithinConfig {
 
+    /** About 13 by 16 km. Measured: below it cutting costs more than it saves, see docs/ANALYSIS_BENCHMARK.md. */
     private static final double PIECES_FROM_SQUARE_DEGREES = 0.02;
 
     /** The method is a setting so that the benchmark can compare them: box, whole or pieces. */

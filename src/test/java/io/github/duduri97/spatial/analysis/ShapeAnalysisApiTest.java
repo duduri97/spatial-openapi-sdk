@@ -205,6 +205,17 @@ class ShapeAnalysisApiTest {
         mockMvc.perform(post("/api/v1/analysis/execute").contentType(MediaType.APPLICATION_JSON).content(body)).andExpect(status().isOk());
     }
 
+    /** 2 MB of JSON used to become 60 MB of objects before the answer was no. */
+    @Test
+    void theOldAddressSkipsAGeometryWithoutReadingIt() throws Exception {
+        var request = json.readValue("{\"type\":\"DISTANCE\",\"lon1\":1,\"lat1\":2,\"geometry\":[{},[1,{\"a\":null}]],\"lon2\":3}", SpatialAnalysisService.AnalysisRequest.class);
+        assertThat(request.geometry()).isTrue();
+        assertThat(request.lon2()).isEqualTo(3);
+        String body = "{\"type\":\"DISTANCE\",\"lon1\":126.98,\"lat1\":37.57,\"lon2\":127,\"lat2\":37.6,\"geometry\":[" + "{},".repeat(700_000) + "1]}";
+        mockMvc.perform(post("/api/v1/analysis/execute").contentType(MediaType.APPLICATION_JSON).content(body)).andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").value(containsString("/openapi/v1/analysis")));
+    }
+
     /** What is not one of the six types is neither kept nor repeated: 1,000 long ones used to fill the memory. */
     @Test
     void anUnknownTypeLeavesNothingBehind() throws Exception {

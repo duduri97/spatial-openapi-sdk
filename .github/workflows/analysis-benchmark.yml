@@ -84,8 +84,8 @@ jobs:
       - name: Start one server for each way of searching
         run: |
           # One after the other: each creates tables. Reading more rows and waiting longer than the defaults, to see how long it takes.
-          for v in box:8081 whole:8082 pieces:8083; do
-            java -Xmx2g -jar app.jar --server.port=${v#*:} --spring.profiles.active=postgis --spatial.analysis.within=${v%:*} \
+          for v in box:8081 whole:8082 pieces:8083 auto:8084; do
+            java -Xmx1500m -jar app.jar --server.port=${v#*:} --spring.profiles.active=postgis --spatial.analysis.within=${v%:*} \
               --spatial.analysis.max-rows-read=2000000 --spatial.analysis.query-timeout-seconds=60 \
               --spatial.ratelimit.permits-per-second=100000 --spatial.ratelimit.burst-capacity=100000 > ${v%:*}.log 2>&1 &
             for i in $(seq 60); do curl -sf -o /dev/null http://localhost:${v#*:}/tiles/v2/14/13970/6344.mvt && break; sleep 1; done
@@ -102,7 +102,7 @@ jobs:
             echo "### machine"
             echo "$(nproc) vCPU, $(free -g | awk '/Mem/{print $2}') GB, $(lscpu | sed -n 's/^Model name: *//p')"
             echo "### one user"
-            java loadtest/analysis/WithinBenchmark.java "$(cat key.txt)" box=http://localhost:8081 whole=http://localhost:8082 pieces=http://localhost:8083
+            java loadtest/analysis/WithinBenchmark.java "$(cat key.txt)" box=http://localhost:8081 whole=http://localhost:8082 pieces=http://localhost:8083 auto=http://localhost:8084
           } 2>&1 | tee result.txt
           psql -X -c "SET statement_timeout = '60s'" -f loadtest/analysis/plans.sql 2>&1 | tee plans.txt
       - name: Publish

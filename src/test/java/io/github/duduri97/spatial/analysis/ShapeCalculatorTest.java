@@ -109,6 +109,34 @@ class ShapeCalculatorTest {
                 .hasMessageContaining("too complex"));
     }
 
+    /** 1,000 lines through the grid cells of 1,400 corners, without a crossing: 1.4 million bends, 10 seconds and 1.3 GB. */
+    @Test
+    void linesPassingNextToManyCornersAreRefusedSoon() {
+        String lines = IntStream.range(0, 1_000).mapToObj(k -> "[[" + (127 + (-100_000 + k) * 1e-8) + ",37],[" + (127 + (100_000 + k) * 1e-8) + ",37.00000001]]").collect(Collectors.joining(","));
+        String corners = IntStream.range(0, 1_400).mapToObj(i -> "[" + (127 + (-50_000 + 20 * i) * 1e-8) + ",37]").collect(Collectors.joining(","));
+        Geometry shape = shape("{\"type\":\"MultiLineString\",\"coordinates\":[" + lines + ",[" + corners + "]]}");
+        assertTimeout(Duration.ofSeconds(5), () -> assertThatThrownBy(() -> calculator.overlay(shape, shape(box(126.6, 36.6, 127.4, 37.4))))
+                .hasMessageContaining("too complex"));
+    }
+
+    /** The buffers of these three lines end up about one grid cell apart. */
+    @Test
+    void buffersThatAlmostTouchStayValidWhenSentBack() {
+        Geometry buffer = calculator.buffer(shape("""
+                {"type":"MultiLineString","coordinates":[[[126.99999916355127,37.00000026226588],[126.99998659437621,37.00000420329128]],
+                [[126.99999896281133,36.99999838644548],[126.99998639363628,37.000002327470895]],
+                [[126.99999733761928,36.999996957257586],[126.99998476844424,37.00000089828299]]]}"""), 0.1);
+        assertThat(IsValidOp.isValid(shape(json.writeValueAsString(GeoJsonShapes.write(buffer))))).isTrue();
+    }
+
+    @Test
+    void aLineShorterThanTheCalculationCanTellHasTheBufferOfAPoint() {
+        for (String line : new String[]{"[127,37],[127.00000000000001,37]", "[127,37],[127.00000000000001,37],[127,37]"}) {
+            assertThat(calculator.measureResult(calculator.buffer(shape("{\"type\":\"LineString\",\"coordinates\":[" + line + "]}"), 10)).areaSqm())
+                    .isCloseTo(313.65, within(0.1));
+        }
+    }
+
     /** Every one of 1,000 points is equally far from every edge of the circle around them. */
     @Test
     void shapesThatAreEverywhereEquallyFarApartAreMeasuredSoon() {

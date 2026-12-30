@@ -24,7 +24,6 @@ import org.locationtech.jts.operation.overlayng.OverlayNGRobust;
 import org.locationtech.jts.operation.relateng.RelateNG;
 import org.locationtech.jts.operation.relateng.RelatePredicate;
 import org.locationtech.jts.operation.union.CascadedPolygonUnion;
-import org.locationtech.jts.operation.union.UnaryUnionOp;
 import org.locationtech.jts.operation.union.UnionStrategy;
 import org.locationtech.jts.operation.valid.IsValidOp;
 import org.locationtech.jts.precision.GeometryPrecisionReducer;
@@ -111,7 +110,7 @@ public class ShapeCalculator {
             checkTime(start);
             buffers.add(toLonLat.transform(new BufferOp(part, ROUND).getResultGeometry(meters)));
         }
-        Geometry wider = eachOnGrid(buffers.size() == 1 ? buffers.getFirst() : union(buffers, start));
+        Geometry wider = eachOnGrid(buffers.size() == 1 ? buffers.getFirst() : union(buffers, null, start), start);
         Envelope there = wider.getEnvelopeInternal();
         if (there.getMinX() < -180 || there.getMaxX() > 180
                 || Math.max(-there.getMinY(), there.getMaxY()) > GeoJsonShapes.MAX_LATITUDE) {
@@ -126,7 +125,7 @@ public class ShapeCalculator {
         checkExtent(both, 0);
         CrossingLimit.check(lines(a, b));
         // The overlay puts everything on the grid first, and lines closer than a cell then meet at every corner.
-        CrossingLimit.check(lines(onGrid(a), onGrid(b)));
+        CrossingLimit.checkOnGrid(lines(onGrid(a), onGrid(b)), GRID.gridSize());
         if (RelateNG.relate(a, b, RelatePredicate.intersects())) {
             Geometry common = OverlayNG.overlay(a, b, OverlayNG.INTERSECTION, GRID);
             // A point on a slanted edge may be next to that edge after both are put on the grid.
@@ -207,7 +206,7 @@ public class ShapeCalculator {
     }
 
     /** Polygon by polygon. All at once, JTS needs 19 seconds for 1,500 circles in a row: its index of corners becomes a list. */
-    private static Geometry eachOnGrid(Geometry polygons) {
+    private static Geometry eachOnGrid(Geometry polygons, long start) {
         List<Geometry> reduced = new ArrayList<>();
         for (int i = 0; i < polygons.getNumGeometries(); i++) {
             Geometry one = GeometryPrecisionReducer.reduce(polygons.getGeometryN(i), GRID);
@@ -218,21 +217,24 @@ public class ShapeCalculator {
         }
         Geometry all = polygons.getFactory().buildGeometry(reduced);
         // Two polygons with less than a grid cell between them may touch now.
-        return IsValidOp.isValid(all) ? all : UnaryUnionOp.union(reduced);
+        return IsValidOp.isValid(all) ? all : union(reduced, GRID, start);
     }
 
-    /** Two by two, so it can be stopped in between. */
-    private static Geometry union(List<Geometry> polygons, long start) {
+    /**
+     * Two by two, so it can be stopped in between.
+     * @param grid null to keep corners where they are
+     */
+    private static Geometry union(List<Geometry> polygons, PrecisionModel grid, long start) {
         return CascadedPolygonUnion.union(polygons, new UnionStrategy() {
             @Override
             public Geometry union(Geometry a, Geometry b) {
                 checkTime(start);
-                return OverlayNGRobust.overlay(a, b, OverlayNG.UNION);
+                return grid == null ? OverlayNGRobust.overlay(a, b, OverlayNG.UNION) : OverlayNG.overlay(a, b, OverlayNG.UNION, grid);
             }
 
             @Override
             public boolean isFloatingPrecision() {
-                return true;
+                return grid == null;
             }
         });
     }
@@ -254,6 +256,11 @@ public class ShapeCalculator {
             Geometry part = flat.getGeometryN(i);
             if (part instanceof LineString line && line.isClosed()) {
                 Coordinate[] all = CoordinateArrays.removeRepeatedPoints(line.getCoordinates());
+                if (all.length < 2) {
+                    // Different positions in degrees, the same one in metres.
+                    parts.add(line.getStartPoint());
+                    continue;
+                }
                 parts.add(flat.getFactory().createLineString(Arrays.copyOfRange(all, 0, 2)));
                 parts.add(flat.getFactory().createLineString(Arrays.copyOfRange(all, 1, all.length)));
             } else {

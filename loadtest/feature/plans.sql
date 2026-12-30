@@ -31,6 +31,6 @@ SELECT 'LATE', 'L-' || i, 'TEST', 126 + (i % 350) * 0.01, 34.5 + (i % 349) * 0.0
 ANALYZE spatial_features;
 :ask SELECT * FROM spatial_features f WHERE f.layer_code = 'LATE' AND f.id > 0 ORDER BY f.id LIMIT 51;
 DROP INDEX idx_spatial_layer_id;
-CREATE INDEX idx_spatial_layer ON spatial_features (layer_code);
+CREATE INDEX IF NOT EXISTS idx_spatial_layer ON spatial_features (layer_code);
 :ask SELECT * FROM spatial_features f WHERE f.layer_code = 'LATE' AND f.id > 0 ORDER BY f.id LIMIT 51;
 ROLLBACK;

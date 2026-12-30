@@ -17,13 +17,14 @@ echo "export | $name | heap $heap | http, first byte s, total s: $line | rows $r
 
 if [ "$heap" = 2g ]; then
   near="http://localhost:$port/openapi/v1/features/nearby?lon=127.0&lat=37.55&radiusMeters=500"
-  probe() { for _ in $(seq "$1"); do curl -s -m 30 -H "X-API-Key: $key" -o /dev/null -w '%{http_code} %{time_total}\n' "$near"; sleep 0.05; done; }
-  report() { awk '$1==200{print $2*1000}' "$2" | sort -n | awk -v n="$1" -v bad="$(grep -vc '^200' "$2")" '{v[NR]=$1} END {printf "nearby %s | asked %d | failed %d | p50 %.1f ms | p95 %.1f ms\n", n, NR, bad, v[int((NR+1)/2)], v[int(NR*0.95+0.999)]}'; }
-  probe 60 > quiet.txt
+# Asks for that many seconds, not that many times: a server out of memory may take 10 s to not answer.
+  probe() { local end=$((SECONDS + $1)); while [ $SECONDS -lt $end ]; do curl -s -m 10 -H "X-API-Key: $key" -o /dev/null -w '%{http_code} %{time_total}\n' "$near"; sleep 0.05; done; }
+  report() { awk '$1==200{print $2*1000}' "$2" | sort -n | awk -v n="$1" -v bad="$(grep -vc '^200' "$2")" '{v[NR]=$1} END {printf "nearby %s | answered %d | failed %d | p50 %.1f ms | p95 %.1f ms\n", n, NR, bad, v[int((NR+1)/2)], v[int(NR*0.95+0.999)]}'; }
+  probe 5 > quiet.txt
   downloads=()
   for i in $(seq 8); do curl -s -m 110 --limit-rate 2M -H "X-API-Key: $key" -o "slow-$i.ndjson" -w '%{time_total}\n' "$url" > "slow-$i.txt" & downloads+=($!); done
   sleep 3
-  probe 200 > busy.txt
+  probe 20 > busy.txt
   wait "${downloads[@]}"
   report "$name, no downloads" quiet.txt
   report "$name, 8 slow downloads" busy.txt

@@ -62,7 +62,7 @@ public class WmsBenchmark {
         questions.put("tile v1, zoom 11", i -> tile(11, 127.0 + i % 3 * 0.176, 37.55));
         questions.put("tile v1, zoom 8", i -> tile(8, 127.0 + i % 2 * 1.41, 37.4));
 
-        System.out.println("question | server | asked | p50 ms | p95 ms | KB | failed");
+        System.out.println("question | server | asked | p50 ms | p95 ms | average KB | failed");
         List<String> names = List.copyOf(servers.keySet());
         for (var question : questions.entrySet()) {
             Map<String, Result> results = new TreeMap<>();
@@ -79,7 +79,7 @@ public class WmsBenchmark {
             for (String name : names) {
                 Result r = results.get(name);
                 System.out.printf(Locale.ROOT, "%s | %s | %d | %.1f | %.1f | %d | %d%n", question.getKey(), name,
-                        r.ms.size(), at(r, 0.5), at(r, 0.95), r.bytes / 1024, r.failed);
+                        r.ms.size(), at(r, 0.5), at(r, 0.95), r.bytes / 1024 / Math.max(1, r.ms.size()), r.failed);
             }
         }
     }
@@ -142,7 +142,7 @@ public class WmsBenchmark {
                     HttpResponse.BodyHandlers.ofByteArray());
             if (response.statusCode() == 200) {
                 into.ms.add((System.nanoTime() - start) / 1e6);
-                into.bytes = response.body().length;
+                into.bytes += response.body().length;
             } else {
                 into.failed++;
             }

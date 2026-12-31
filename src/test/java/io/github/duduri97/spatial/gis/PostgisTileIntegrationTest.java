@@ -94,10 +94,17 @@ class PostgisTileIntegrationTest {
     @Test
     void rejectsTilesOutsideTheGridAndReturnsEmptyTilesForTheSea() throws Exception {
         mockMvc.perform(get("/tiles/v2/3/8/0.mvt")).andExpect(status().isBadRequest());
-        assertThat(fetch("/tiles/v2/14/13970/6344.mvt?layer=all").getContentAsByteArray())
-                .isNotEmpty().isEqualTo(fetch("/tiles/v2/14/13970/6344.mvt").getContentAsByteArray());
         assertThat(fetch("/tiles/v2/14/0/0.mvt").getContentAsByteArray()).isEmpty();
         assertThat(fetch("/tiles/v2/6/0/0.mvt").getContentAsByteArray()).isEmpty();
+    }
+
+    @Test
+    void allIsEveryLayerAndNotALayerOfThatName() throws Exception {
+        String tile = "/tiles/v2/8/218/99.mvt";
+        long everything = count(mockMvc.perform(get(tile)).andReturn().getResponse());
+        assertThat(everything).isPositive();
+        assertThat(count(mockMvc.perform(get(tile).param("layer", "all")).andReturn().getResponse())).isEqualTo(everything);
+        mockMvc.perform(get(tile).param("layer", "A\0B")).andExpect(status().isBadRequest());
     }
 
     private MockHttpServletResponse fetch(String url) throws Exception {

@@ -1,5 +1,6 @@
 package io.github.duduri97.spatial.analysis;
 
+import io.github.duduri97.spatial.common.BusyException;
 import io.github.duduri97.spatial.common.GlobalExceptionHandler;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpStatus;
@@ -36,7 +37,7 @@ class AnalysisGateTest {
                             await(open);
                             return running.getAndDecrement();
                         });
-                    } catch (AnalysisBusyException ex) {
+                    } catch (BusyException ex) {
                         assertThat(ex.getStatus()).isEqualTo(HttpStatus.TOO_MANY_REQUESTS);
                         return -refused.incrementAndGet();
                     }
@@ -59,7 +60,7 @@ class AnalysisGateTest {
 
     @Test
     void theAnswerSaysWhenToComeBack() {
-        var answer = new GlobalExceptionHandler().handleBusyAnalysis(new AnalysisBusyException(HttpStatus.TOO_MANY_REQUESTS, "busy"));
+        var answer = new GlobalExceptionHandler().handleBusy(new BusyException("ANALYSIS_BUSY", HttpStatus.TOO_MANY_REQUESTS, "busy"));
         assertThat(answer.getStatusCode()).isEqualTo(HttpStatus.TOO_MANY_REQUESTS);
         assertThat(answer.getHeaders().getFirst("Retry-After")).isEqualTo("5");
         assertThat(answer.getBody()).containsEntry("code", "ANALYSIS_BUSY").containsEntry("message", "busy");
@@ -84,7 +85,7 @@ class AnalysisGateTest {
                 }));
             }
             assertThat(started.await(10, TimeUnit.SECONDS)).isTrue();
-            assertThatThrownBy(() -> gate.run(() -> null)).isInstanceOfSatisfying(AnalysisBusyException.class,
+            assertThatThrownBy(() -> gate.run(() -> null)).isInstanceOfSatisfying(BusyException.class,
                     ex -> assertThat(ex.getStatus()).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE));
             open.countDown();
         }

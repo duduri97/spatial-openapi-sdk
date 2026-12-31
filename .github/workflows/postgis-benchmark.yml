@@ -52,7 +52,7 @@ jobs:
       - name: Start the API
         run: |
           mvn -B -q package -DskipTests
-          java -Xmx2g -jar target/spatial-openapi-sdk-*.jar --spring.profiles.active=postgis > api.log 2>&1 &
+          java -Xmx2g -jar target/spatial-openapi-sdk-*.jar --spring.profiles.active=postgis --spatial.tiles.v1.max-features=2000000 > api.log 2>&1 &
           for i in $(seq 60); do curl -sf -o /dev/null http://localhost:8080/tiles/v2/14/13970/6344.mvt && exit 0; sleep 1; done
           tail -50 api.log; exit 1
       - name: Load 1,000,000 points

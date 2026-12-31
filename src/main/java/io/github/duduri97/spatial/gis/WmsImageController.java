@@ -1,5 +1,6 @@
 package io.github.duduri97.spatial.gis;
 
+import io.github.duduri97.spatial.common.WorkGate;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
@@ -10,10 +11,6 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
-import javax.imageio.ImageIO;
-import java.awt.*;
-import java.awt.image.BufferedImage;
-import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.util.List;
 import java.util.Map;
@@ -21,25 +18,35 @@ import java.util.Map;
 /**
  * Built-in OGC WMS 1.1.1 / 1.3.0 compatible 2D raster map endpoint (/geoserver/spatial/wms)
  * with revision-aware ETag (304 Not Modified), bounded LRU tile cache, EPSG:4326/3857/5179/5186 support,
- * and BBox-indexed GetFeatureInfo lookup.
+ * and GetFeatureInfo for the symbol under a pixel. MapPictureRenderer draws the pictures.
  */
 @RestController
 @RequestMapping("/geoserver/spatial/wms")
 public class WmsImageController {
 
-    static {
-        System.setProperty("java.awt.headless", "true");
-    }
+    private static final String ALL_FEATURES = "spatial:spatial_features";
 
-    private final SpatialFeatureRepository featureRepository;
+    /** Nobody needs an API key here, and a picture takes up to 16 MB while it is drawn. */
+    private static final int MAX_DRAWING = 4;
+    private static final int MAX_WAITING = 100;
+    private static final long MAX_WAIT_MILLIS = 10_000;
+
+    /** On a map of the whole world, a symbol covers hundreds of kilometres. */
+    private static final double MAX_CLICK_METERS = 50_000;
+
+    private final MapPictureRenderer renderer;
+    private final NearbySearch nearbySearch;
     private final CoordinateTransformService transformService;
     private final WmsTileCacheService tileCacheService;
+    private final WorkGate drawing = new WorkGate("MAP_BUSY", MAX_DRAWING, MAX_WAITING, MAX_WAIT_MILLIS);
 
     public WmsImageController(
-            SpatialFeatureRepository featureRepository,
+            MapPictureRenderer renderer,
+            NearbySearch nearbySearch,
             CoordinateTransformService transformService,
             WmsTileCacheService tileCacheService) {
-        this.featureRepository = featureRepository;
+        this.renderer = renderer;
+        this.nearbySearch = nearbySearch;
         this.transformService = transformService;
         this.tileCacheService = tileCacheService;
     }
@@ -84,16 +91,12 @@ public class WmsImageController {
     private ResponseEntity<byte[]> handleGetMap(Map<String, String> params, String ifNoneMatch) throws IOException {
         int width = clamp(parseInt(getParam(params, "WIDTH", "512"), 512), 64, 2048);
         int height = clamp(parseInt(getParam(params, "HEIGHT", "512"), 512), 64, 2048);
-        String rawCrs = getParam(params, "CRS", getParam(params, "SRS", "EPSG:3857"));
-        String normalizedCrs = transformService.normalizeCrs(rawCrs);
-        String bboxStr = getParam(params, "BBOX", "14120000,4505000,14155000,4530000");
-        String layers = getParam(params, "LAYERS", "spatial:spatial_features");
+        MapView view = viewOf(params, width, height);
         boolean transparent = "true".equalsIgnoreCase(getParam(params, "TRANSPARENT", "true"));
 
-        double[] bbox = parseBboxToWgs84(bboxStr, normalizedCrs);
-        String layerFilter = extractLayerFilter(layers);
+        String layerFilter = extractLayerFilter(getParam(params, "LAYERS", ALL_FEATURES));
         long epoch = tileCacheService.currentEpochForLayer(layerFilter);
-        String cacheKey = tileCacheService.buildCacheKey(epoch, width, height, normalizedCrs, bbox, layerFilter, transparent);
+        String cacheKey = tileCacheService.buildCacheKey(epoch, view.key(), layerFilter, transparent);
         String etag = tileCacheService.computeEtag(epoch, cacheKey);
 
         WmsTileCacheService.CachedTile cached = tileCacheService.getIfFresh(cacheKey);
@@ -105,16 +108,12 @@ public class WmsImageController {
                     .build();
         }
 
-        double minLon = bbox[0], minLat = bbox[1], maxLon = bbox[2], maxLat = bbox[3];
-        double spanLon = Math.max(1e-6, maxLon - minLon);
-        double spanLat = Math.max(1e-6, maxLat - minLat);
-
         WmsTileCacheService.TileResolution resolution = tileCacheService.getOrRenderSingleflight(
                 epoch,
                 layerFilter,
                 cacheKey,
                 etag,
-                () -> renderTilePng(width, height, transparent, layerFilter, minLon, minLat, maxLon, maxLat, spanLon, spanLat)
+                () -> drawing.run(() -> renderer.render(view, layerFilter, transparent))
         );
 
         ResponseEntity.BodyBuilder builder = ResponseEntity.ok()
@@ -127,140 +126,42 @@ public class WmsImageController {
         return builder.contentType(MediaType.IMAGE_PNG).body(resolution.tile().pngBytes());
     }
 
-    private byte[] renderTilePng(
-            int width, int height, boolean transparent, String layerFilter,
-            double minLon, double minLat, double maxLon, double maxLat, double spanLon, double spanLat) throws IOException {
-        BufferedImage img = new BufferedImage(width, height, BufferedImage.TYPE_INT_ARGB);
-        Graphics2D g = img.createGraphics();
-        try {
-            g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-            g.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
-
-            if (!transparent) {
-                g.setColor(new Color(15, 23, 42));
-                g.fillRect(0, 0, width, height);
-            }
-
-            drawTwinZoneOverlay(g, width, height, minLon, maxLat, spanLon, spanLat);
-
-            List<SpatialFeature> features = featureRepository.findInBoundingBox(
-                    layerFilter, minLon - 0.02, minLat - 0.02, maxLon + 0.02, maxLat + 0.02);
-
-            g.setFont(new Font("SansSerif", Font.BOLD, 11));
-            for (SpatialFeature f : features) {
-                int px = (int) Math.round(((f.getLongitude() - minLon) / spanLon) * width);
-                int py = (int) Math.round(((maxLat - f.getLatitude()) / spanLat) * height);
-
-                Color fill = colorForLayer(f.getLayerCode());
-                g.setColor(new Color(fill.getRed(), fill.getGreen(), fill.getBlue(), 70));
-                g.fillOval(px - 12, py - 12, 24, 24);
-
-                g.setColor(fill);
-                g.fillOval(px - 6, py - 6, 12, 12);
-                g.setColor(new Color(15, 23, 42));
-                g.setStroke(new BasicStroke(2f));
-                g.drawOval(px - 6, py - 6, 12, 12);
-
-                String label = f.getName();
-                g.setColor(new Color(15, 23, 42, 210));
-                g.fillRoundRect(px + 8, py - 9, g.getFontMetrics().stringWidth(label) + 8, 16, 6, 6);
-                g.setColor(new Color(248, 250, 252));
-                g.drawString(label, px + 12, py + 3);
-            }
-        } finally {
-            g.dispose();
-        }
-
-        ByteArrayOutputStream baos = new ByteArrayOutputStream();
-        ImageIO.write(img, "png", baos);
-        return baos.toByteArray();
-    }
-
+    /** The nearest feature of the asked layer whose symbol is under the clicked pixel. */
     private ResponseEntity<Map<String, Object>> handleGetFeatureInfo(Map<String, String> params) {
         int width = clamp(parseInt(getParam(params, "WIDTH", "512"), 512), 1, 4096);
         int height = clamp(parseInt(getParam(params, "HEIGHT", "512"), 512), 1, 4096);
         int x = parseInt(getParam(params, "I", getParam(params, "X", "256")), 256);
         int y = parseInt(getParam(params, "J", getParam(params, "Y", "256")), 256);
-        String normalizedCrs = transformService.normalizeCrs(
-                getParam(params, "CRS", getParam(params, "SRS", "EPSG:3857")));
-        String bboxStr = getParam(params, "BBOX", "14120000,4505000,14155000,4530000");
+        MapView view = viewOf(params, width, height);
+        String layer = new FeatureFilter(extractLayerFilter(
+                getParam(params, "QUERY_LAYERS", getParam(params, "LAYERS", ALL_FEATURES))), null).layer();
 
-        double[] bbox = parseBboxToWgs84(bboxStr, normalizedCrs);
-        double lon = bbox[0] + ((double) x / width) * (bbox[2] - bbox[0]);
-        double lat = bbox[3] - ((double) y / height) * (bbox[3] - bbox[1]);
-
-        // Use indexed BBox pre-filter (~2.5 km search window) instead of full-table findAll()
-        double latDelta = 2_500.0 / 111_320.0;
-        double lonDelta = 2_500.0 / (111_320.0 * Math.max(0.1, Math.cos(Math.toRadians(lat))));
-        List<SpatialFeature> candidates = featureRepository.findInBoundingBox(
-                null, lon - lonDelta, lat - latDelta, lon + lonDelta, lat + latDelta);
-
-        SpatialFeature nearest = null;
-        double minMeters = Double.MAX_VALUE;
-        for (SpatialFeature f : candidates) {
-            double d = transformService.haversineMeters(lon, lat, f.getLongitude(), f.getLatitude());
-            if (d < minMeters) {
-                minMeters = d;
-                nearest = f;
-            }
-        }
-
-        if (nearest == null || minMeters > 2500) {
-            return ResponseEntity.ok(Map.of("type", "FeatureCollection", "features", List.of()));
-        }
-        return ResponseEntity.ok(Map.of(
-                "type", "FeatureCollection",
-                "features", List.of(Map.of(
-                        "type", "Feature",
-                        "id", nearest.getId(),
-                        "properties", Map.of(
-                                "name", nearest.getName(),
-                                "layerCode", nearest.getLayerCode(),
-                                "category", nearest.getCategory(),
-                                "distanceMeters", Math.round(minMeters * 10.0) / 10.0
-                        )
-                ))
-        ));
+        List<Map<String, Object>> found = view.toLonLat(x, y).stream()
+                .flatMap(at -> nearbySearch.nearest(at[0], at[1],
+                        Math.min(MAX_CLICK_METERS, view.groundMeters(x, y, MapPictureRenderer.HALO_RADIUS)), layer, 1).stream())
+                .map(WmsImageController::describe)
+                .toList();
+        return ResponseEntity.ok(Map.of("type", "FeatureCollection", "features", found));
     }
 
-    private void drawTwinZoneOverlay(Graphics2D g, int width, int height,
-                                     double minLon, double maxLat, double spanLon, double spanLat) {
-        int x1 = (int) Math.round(((126.971 - minLon) / spanLon) * width);
-        int y1 = (int) Math.round(((maxLat - 37.572) / spanLat) * height);
-        int x2 = (int) Math.round(((126.985 - minLon) / spanLon) * width);
-        int y2 = (int) Math.round(((maxLat - 37.561) / spanLat) * height);
-
-        int rx = Math.min(x1, x2), ry = Math.min(y1, y2);
-        int rw = Math.abs(x2 - x1), rh = Math.abs(y2 - y1);
-        if (rw > 4 && rh > 4) {
-            g.setColor(new Color(56, 189, 248, 36));
-            g.fillRect(rx, ry, rw, rh);
-            g.setColor(new Color(56, 189, 248, 180));
-            g.setStroke(new BasicStroke(1.8f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND, 0, new float[]{6f, 4f}, 0));
-            g.drawRect(rx, ry, rw, rh);
-            g.setFont(new Font("SansSerif", Font.BOLD, 11));
-            g.drawString("3D TWIN SENSOR ZONE (WMS)", rx + 6, ry + 15);
-        }
+    private static Map<String, Object> describe(NearbySearch.Found found) {
+        FeatureRow feature = found.feature();
+        return Map.of(
+                "type", "Feature",
+                "id", feature.id(),
+                "properties", Map.of(
+                        "name", feature.name(),
+                        "layerCode", feature.layerCode(),
+                        "category", feature.category(),
+                        "distanceMeters", Math.round(found.meters() * 10.0) / 10.0
+                )
+        );
     }
 
-    private double[] parseBboxToWgs84(String bboxStr, String normalizedCrs) {
-        String[] parts = bboxStr.split(",");
-        if (parts.length != 4) {
-            throw new IllegalArgumentException("Invalid BBOX: " + bboxStr);
-        }
-        double minX = Double.parseDouble(parts[0].trim());
-        double minY = Double.parseDouble(parts[1].trim());
-        double maxX = Double.parseDouble(parts[2].trim());
-        double maxY = Double.parseDouble(parts[3].trim());
-
-        var p1 = transformService.transform(minX, minY, normalizedCrs, "EPSG:4326");
-        var p2 = transformService.transform(maxX, maxY, normalizedCrs, "EPSG:4326");
-        return new double[]{
-                Math.min(p1.x(), p2.x()),
-                Math.min(p1.y(), p2.y()),
-                Math.max(p1.x(), p2.x()),
-                Math.max(p1.y(), p2.y())
-        };
+    private MapView viewOf(Map<String, String> params, int width, int height) {
+        return MapView.of(transformService, width, height,
+                getParam(params, "CRS", getParam(params, "SRS", "EPSG:3857")),
+                getParam(params, "BBOX", "14120000,4505000,14155000,4530000"));
     }
 
     private String extractLayerFilter(String layers) {
@@ -269,15 +170,6 @@ public class WmsImageController {
         }
         String clean = layers.contains(":") ? layers.substring(layers.indexOf(':') + 1) : layers;
         return clean.trim().toUpperCase();
-    }
-
-    private Color colorForLayer(String layerCode) {
-        return switch (layerCode == null ? "" : layerCode) {
-            case "SENSOR" -> new Color(239, 68, 68);
-            case "PARK" -> new Color(52, 211, 153);
-            case "TRANSIT" -> new Color(251, 191, 36);
-            default -> new Color(56, 189, 248);
-        };
     }
 
     private String getParam(Map<String, String> params, String key, String defaultValue) {

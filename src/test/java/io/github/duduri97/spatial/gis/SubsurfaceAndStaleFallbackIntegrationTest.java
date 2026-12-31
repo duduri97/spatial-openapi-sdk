@@ -21,8 +21,8 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.mockito.ArgumentMatchers.anyDouble;
-import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.nullable;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
@@ -99,18 +99,18 @@ class SubsurfaceAndStaleFallbackIntegrationTest {
     @Test
     void coalescesConcurrentWmsCacheMissStampedeViaSingleflightAndPreservesUnrelatedLayerCaches() throws Exception {
         AtomicLong fakeClock = new AtomicLong(1_000_000L);
-        WmsTileCacheService cacheService = new WmsTileCacheService(fakeClock::get);
-        AtomicInteger dbQueryCount = new AtomicInteger();
+        WmsTileCacheService cacheService = new WmsTileCacheService(fakeClock::get, 5_000);
+        AtomicInteger drawings = new AtomicInteger();
 
-        SpatialFeatureRepository repo = mock(SpatialFeatureRepository.class);
-        when(repo.findInBoundingBox(nullable(String.class), anyDouble(), anyDouble(), anyDouble(), anyDouble()))
+        MapPictureRenderer renderer = mock(MapPictureRenderer.class);
+        when(renderer.render(any(), nullable(String.class), anyBoolean()))
                 .thenAnswer(inv -> {
-                    dbQueryCount.incrementAndGet();
+                    drawings.incrementAndGet();
                     Thread.sleep(35L); // Hold leader render briefly so all 24 callers overlap on the same key
-                    return List.of();
+                    return new byte[]{1};
                 });
 
-        WmsImageController controller = new WmsImageController(repo, transformService, cacheService);
+        WmsImageController controller = new WmsImageController(renderer, mock(NearbySearch.class), transformService, cacheService);
         Map<String, String> compositeParams = Map.of(
                 "SERVICE", "WMS", "REQUEST", "GetMap", "CRS", "EPSG:5186",
                 "LAYERS", "spatial:spatial_features",
@@ -141,7 +141,7 @@ class SubsurfaceAndStaleFallbackIntegrationTest {
                 if ("MISS".equals(hdr)) leaderMisses++;
                 else if ("COALESCED_HIT".equals(hdr)) coalescedHits++;
             }
-            assertThat(dbQueryCount.get()).isEqualTo(1);
+            assertThat(drawings.get()).isEqualTo(1);
             assertThat(leaderMisses).isEqualTo(1);
             assertThat(coalescedHits).isEqualTo(23);
         } finally {
@@ -162,9 +162,7 @@ class SubsurfaceAndStaleFallbackIntegrationTest {
 
         // 3. Stale-if-error fallback when fresh TTL expires and downstream DB throws
         fakeClock.addAndGet(WmsTileCacheService.FRESH_TTL_MILLIS + 120_000L);
-        when(repo.findInBoundingBox(anyString(), anyDouble(), anyDouble(), anyDouble(), anyDouble()))
-                .thenThrow(new RuntimeException("Simulated transient connection timeout"));
-        when(repo.findInBoundingBox(nullable(String.class), anyDouble(), anyDouble(), anyDouble(), anyDouble()))
+        when(renderer.render(any(), nullable(String.class), anyBoolean()))
                 .thenThrow(new RuntimeException("Simulated transient connection timeout"));
 
         ResponseEntity<?> degraded = controller.handleWms(compositeParams, null);

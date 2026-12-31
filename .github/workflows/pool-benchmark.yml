@@ -49,7 +49,7 @@ jobs:
           cat > start.sh <<'SH'
           # start.sh <connections in the pool>
           [ -f api.pid ] && kill "$(cat api.pid)" && while kill -0 "$(cat api.pid)" 2>/dev/null; do sleep 0.5; done
-          java -Xmx6g -jar target/spatial-openapi-sdk-*.jar --spring.profiles.active=postgis \
+          java -Xmx6g -jar target/spatial-openapi-sdk-*.jar --spring.profiles.active=postgis --spatial.tiles.v1.max-features=2000000 \
             --spatial.server-timing.enabled=true --spring.datasource.hikari.maximum-pool-size="$1" >> api.log 2>&1 &
           echo $! > api.pid
           for i in $(seq 60); do curl -sf -o /dev/null http://localhost:8080/tiles/v2/14/13970/6344.mvt && exit 0; sleep 1; done

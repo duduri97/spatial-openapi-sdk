@@ -3,6 +3,8 @@ package io.github.duduri97.spatial.gis;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
+import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -43,6 +45,16 @@ public class FeatureReader {
         params.put("after", after);
         params.put("limit", limit + 1);
         return Slice.of(read(where(filter) + " AND f.id > :after ORDER BY f.id LIMIT :limit", params), limit);
+    }
+
+    /** All rows if there are at most `limit`, in id order. If there are more, any `limit` of them. */
+    public Slice upTo(FeatureFilter filter, int limit) {
+        Map<String, Object> params = params(filter);
+        params.put("limit", limit + 1);
+        // Without ORDER BY, or a small box could be searched for by walking through every id in the table.
+        List<FeatureRow> rows = new ArrayList<>(read(where(filter) + " LIMIT :limit", params));
+        rows.sort(Comparator.comparingLong(FeatureRow::id));
+        return Slice.of(rows, limit);
     }
 
     /** Skips rows by number. The database still walks over all skipped rows. */

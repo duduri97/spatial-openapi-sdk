@@ -1,6 +1,8 @@
 package io.github.duduri97.spatial.gis;
 
+import io.github.duduri97.spatial.common.BusyException;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 
 import java.io.IOException;
@@ -10,6 +12,7 @@ import java.security.NoSuchAlgorithmException;
 import java.time.Instant;
 import java.util.Collections;
 import java.util.HexFormat;
+import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.Locale;
 import java.util.Map;
@@ -32,6 +35,9 @@ import java.util.function.LongSupplier;
 public class WmsTileCacheService {
 
     private static final int MAX_CACHED_TILES = 128;
+    static final long MAX_CACHED_BYTES = 64L * 1024 * 1024;
+    /** Longer than a picture may wait for its turn to be drawn (WmsImageController). */
+    private static final long MAX_FOLLOWER_WAIT_MILLIS = 15_000;
     static final long FRESH_TTL_MILLIS = 300_000L;
     static final long STALE_IF_ERROR_GRACE_MILLIS = 300_000L;
 
@@ -66,6 +72,7 @@ public class WmsTileCacheService {
     private final ConcurrentHashMap<String, AtomicLong> layerEpochs = new ConcurrentHashMap<>();
 
     private final LongSupplier clockMs;
+    private final long followerWaitMillis;
     private final AtomicLong compositeRevisionEpoch = new AtomicLong(1L);
     private final AtomicLong globalResetEpoch = new AtomicLong(0L);
     private final AtomicLong hits = new AtomicLong();
@@ -78,11 +85,12 @@ public class WmsTileCacheService {
 
     @Autowired
     public WmsTileCacheService() {
-        this(System::currentTimeMillis);
+        this(System::currentTimeMillis, MAX_FOLLOWER_WAIT_MILLIS);
     }
 
-    WmsTileCacheService(LongSupplier clockMs) {
+    WmsTileCacheService(LongSupplier clockMs, long followerWaitMillis) {
         this.clockMs = clockMs;
+        this.followerWaitMillis = followerWaitMillis;
     }
 
     public long currentEpoch() {
@@ -98,19 +106,9 @@ public class WmsTileCacheService {
         return globalResetEpoch.get() + (scoped == null ? 1L : scoped.get());
     }
 
-    public String buildCacheKey(long epoch, int width, int height, String crs, double[] wgs84Bbox, String layerFilter, boolean transparent) {
-        String tag = normalizeLayerTag(layerFilter);
-        return String.format(Locale.ROOT, "r%d|%dx%d|%s|%.5f,%.5f,%.5f,%.5f|%s|%b",
-                epoch,
-                width,
-                height,
-                crs,
-                wgs84Bbox[0],
-                wgs84Bbox[1],
-                wgs84Bbox[2],
-                wgs84Bbox[3],
-                tag,
-                transparent);
+    /** @param view size, CRS and box of the picture, not rounded: a metre is several pixels when zoomed in */
+    public String buildCacheKey(long epoch, String view, String layerFilter, boolean transparent) {
+        return "r" + epoch + "|" + view + "|" + normalizeLayerTag(layerFilter) + "|" + transparent;
     }
 
     public String computeEtag(long epoch, String cacheKey) {
@@ -174,7 +172,7 @@ public class WmsTileCacheService {
         if (existing != null) {
             // Follower path: coalesce onto leader's in-flight render without hitting DB or allocating BufferedImage
             try {
-                TileResolution leaderRes = existing.get(5, TimeUnit.SECONDS);
+                TileResolution leaderRes = existing.get(followerWaitMillis, TimeUnit.MILLISECONDS);
                 if ("STALE_IF_ERROR".equals(leaderRes.cacheHeader())) {
                     return leaderRes;
                 }
@@ -184,7 +182,9 @@ public class WmsTileCacheService {
             } catch (InterruptedException ie) {
                 Thread.currentThread().interrupt();
                 throw new IOException("Interrupted awaiting singleflight tile render", ie);
-            } catch (ExecutionException | TimeoutException ee) {
+            } catch (TimeoutException ex) {
+                throw new BusyException("MAP_BUSY", HttpStatus.SERVICE_UNAVAILABLE, "Drawing this map takes too long. Try again shortly.");
+            } catch (ExecutionException ee) {
                 Throwable cause = ee.getCause();
                 if (cause instanceof RuntimeException re) {
                     throw re;
@@ -240,9 +240,20 @@ public class WmsTileCacheService {
         String tag = normalizeLayerTag(layerFilter);
         CachedTile cached = new CachedTile(pngBytes, etag, clockMs.getAsLong(), tag);
         if (epoch == currentEpochForLayer(layerFilter)) {
-            lruCache.put(cacheKey, cached);
+            keep(cacheKey, cached);
         }
         return cached;
+    }
+
+    private void keep(String cacheKey, CachedTile tile) {
+        synchronized (lruCache) {
+            lruCache.put(cacheKey, tile);
+            long bytes = lruCache.values().stream().mapToLong(t -> t.pngBytes().length).sum();
+            for (Iterator<CachedTile> oldest = lruCache.values().iterator(); bytes > MAX_CACHED_BYTES; ) {
+                bytes -= oldest.next().pngBytes().length;
+                oldest.remove();
+            }
+        }
     }
 
     /**

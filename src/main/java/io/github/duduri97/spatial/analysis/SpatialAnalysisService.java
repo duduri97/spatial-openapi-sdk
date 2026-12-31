@@ -1,6 +1,7 @@
 package io.github.duduri97.spatial.analysis;
 
 import io.github.duduri97.spatial.analysis.ShapeCalculator.Measured;
+import io.github.duduri97.spatial.common.BusyException;
 import org.locationtech.jts.geom.Coordinate;
 import org.locationtech.jts.geom.Envelope;
 import org.locationtech.jts.geom.Geometry;
@@ -104,7 +105,7 @@ public class SpatialAnalysisService {
         try {
             Map<String, Object> out = gate.run(() -> computeOperation(op, req));
             return remember(new AnalysisJobRecord(jobId, ownerId, op, "SUCCEEDED", out, start, Instant.now()));
-        } catch (AnalysisBusyException | IllegalArgumentException ex) {
+        } catch (BusyException | IllegalArgumentException ex) {
             remember(new AnalysisJobRecord(jobId, ownerId, op, "FAILED", Map.of("error", ex.getMessage()), start, Instant.now()));
             throw ex;
         }

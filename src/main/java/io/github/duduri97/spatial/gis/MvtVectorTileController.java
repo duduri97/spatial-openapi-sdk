@@ -1,5 +1,6 @@
 package io.github.duduri97.spatial.gis;
 
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.CacheControl;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
@@ -33,16 +34,24 @@ public class MvtVectorTileController {
 
     public static final MediaType MVT_MEDIA_TYPE = MediaType.parseMediaType("application/vnd.mapbox-vector-tile");
 
-    private final SpatialFeatureRepository featureRepository;
+    private static final int MARGIN_CELLS = 3;
+
+    private final FeatureReader featureReader;
+    private final PointDensity density;
     private final SubsurfaceCorridorService subsurfaceCorridorService;
     private final WmsImageController wmsImageController;
+    private final int maxFeatures;
     private final AtomicLong mvtTilesServed = new AtomicLong();
 
     public MvtVectorTileController(
-            SpatialFeatureRepository featureRepository,
+            FeatureReader featureReader,
+            PointDensity density,
             SubsurfaceCorridorService subsurfaceCorridorService,
-            WmsImageController wmsImageController) {
-        this.featureRepository = featureRepository;
+            WmsImageController wmsImageController,
+            @Value("${spatial.tiles.v1.max-features:20000}") int maxFeatures) {
+        this.featureReader = featureReader;
+        this.density = density;
+        this.maxFeatures = maxFeatures;
         this.subsurfaceCorridorService = subsurfaceCorridorService;
         this.wmsImageController = wmsImageController;
     }
@@ -129,28 +138,15 @@ public class MvtVectorTileController {
         double padLat = (bounds.maxLat() - bounds.minLat()) * 0.08;
 
         String normalizedLayer = (layerFilter == null || layerFilter.isBlank()) ? null : layerFilter.trim().toUpperCase();
-        List<SpatialFeature> dbFeatures = featureRepository.findInBoundingBox(
-                normalizedLayer,
+        FeatureReader.Slice found = featureReader.upTo(new FeatureFilter(normalizedLayer, new FeatureFilter.Box(
                 bounds.minLon() - padLon,
                 bounds.minLat() - padLat,
                 bounds.maxLon() + padLon,
                 bounds.maxLat() + padLat
-        );
-
-        List<MvtVectorTileEncoder.MvtPointFeature> pointFeatures = new ArrayList<>(dbFeatures.size());
-        for (SpatialFeature f : dbFeatures) {
-            pointFeatures.add(new MvtVectorTileEncoder.MvtPointFeature(
-                    f.getId() != null ? f.getId() : 0L,
-                    f.getLongitude(),
-                    f.getLatitude(),
-                    Map.of(
-                            "name", f.getName(),
-                            "layerCode", f.getLayerCode(),
-                            "category", f.getCategory(),
-                            "elevation", f.getElevation()
-                    )
-            ));
-        }
+        )), maxFeatures);
+        List<MvtVectorTileEncoder.MvtPointFeature> pointFeatures = found.more()
+                ? cellsOf(z, x, y, normalizedLayer)
+                : found.rows().stream().map(MvtVectorTileController::pointOf).toList();
 
         List<MvtVectorTileEncoder.MvtLineFeature> lineFeatures = new ArrayList<>();
         if (normalizedLayer == null || "SUBSURFACE".equals(normalizedLayer)) {
@@ -181,12 +177,35 @@ public class MvtVectorTileController {
 
         byte[] payload = MvtVectorTileEncoder.encodeTile(
                 bounds,
-                "spatial_features",
+                found.more() ? "spatial_features_overview" : "spatial_features",
                 pointFeatures,
                 "subsurface_corridors",
                 lineFeatures
         );
         return new TileBuildResult(payload, pointFeatures.size() + lineFeatures.size());
+    }
+
+    private static MvtVectorTileEncoder.MvtPointFeature pointOf(FeatureRow f) {
+        return new MvtVectorTileEncoder.MvtPointFeature(f.id(), f.longitude(), f.latitude(), Map.of(
+                "name", f.name(),
+                "layerCode", f.layerCode(),
+                "category", f.category(),
+                "elevation", f.elevation()
+        ));
+    }
+
+    /** Counts per cell, as in the wide tiles of /tiles/v2: 32 x 32 cells and three more around them. */
+    private List<MvtVectorTileEncoder.MvtPointFeature> cellsOf(int z, int x, int y, String layer) {
+        PointDensity.Grid grid = new PointDensity.Grid(z);
+        int cells = PointDensity.Grid.CELLS_PER_TILE;
+        int last = grid.size() - 1;
+        return density.cells(grid,
+                        Math.max(0, x * cells - MARGIN_CELLS), Math.max(0, y * cells - MARGIN_CELLS),
+                        Math.min(last, (x + 1) * cells - 1 + MARGIN_CELLS), Math.min(last, (y + 1) * cells - 1 + MARGIN_CELLS),
+                        layer).stream()
+                .map(c -> new MvtVectorTileEncoder.MvtPointFeature(
+                        0L, grid.lon(c.x() + 0.5), grid.lat(c.y() + 0.5), Map.of("count", c.count())))
+                .toList();
     }
 
     static void validateTileCoords(int z, int x, int y) {

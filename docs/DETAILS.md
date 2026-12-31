@@ -81,7 +81,7 @@ sequenceDiagram
 | `GET` | `/openapi/v1/published-layers/{layer}/geojson` | `spatial-data-qa` 검수 통과 안전구역 배포본 조회 |
 | `GET` · `POST` | `/openapi/v1/subsurface/corridors` · `/cross-section` | **`EPSG:5186` 지하 매설관로 종단면(`Chainage`·심도) 및 평행 굴착 복도 버퍼(`denom=0` 사각지대 제거) 이격 경보** |
 | `GET` | `/openapi/v1/features/export` | **2,000건씩 읽는 스트리밍 내보내기(`NDJSON`/`CSV`, `CWE-113` 방어)**. 최대 200만 행, 동시에 8개까지(넘으면 `503`) |
-| `GET` | `/geoserver/spatial/wms` | **`Singleflight` 스탬피드 병합(`COALESCED_HIT`) · 레이어별 Epoch · `ETag`(`304`) · `stale-if-error` OGC WMS** |
+| `GET` | `/geoserver/spatial/wms` | **`Singleflight` 스탬피드 병합(`COALESCED_HIT`) · 레이어별 Epoch · `ETag`(`304`) · `stale-if-error` OGC WMS**. 점이 2,000개를 넘으면 칸별로 묶어 그림. 동시에 4장까지 그리고 10초 넘게 기다리면 `503` ([측정과 한계](MAP_PICTURE_BENCHMARK.md)) |
 | `POST` | `/api/v1/layers/{layer}/invalidate` | `spatial-data-qa` 배포·롤백 시 WMS 타일 캐시 즉시 무효화 웹훅 |
 | `GET` | `/api/v1/wms/cache-stats` | WMS 타일 캐시 히트율·304 응답 수·리비전 에포크 조회 |
 | `POST` | `/api/v1/keys/apply` | `SHA-256` 해시 기반 API 키 발급 신청 (원문 1회 반환, `PENDING`) |

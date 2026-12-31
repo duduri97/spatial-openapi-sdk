@@ -9,7 +9,6 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.time.Duration;
-import java.util.Locale;
 
 /** Same tiles as /tiles/v1, but found by a GiST index and encoded by PostGIS (ST_AsMVT). */
 @RestController
@@ -29,8 +28,7 @@ public class PostgisTileController {
             @PathVariable int y,
             @RequestParam(required = false) String layer) {
         MvtVectorTileController.validateTileCoords(z, x, y);
-        String code = layer == null || layer.isBlank() ? null : layer.trim().toUpperCase(Locale.ROOT);
-        PostgisTileRepository.Tile tile = tiles.tile(z, x, y, code);
+        PostgisTileRepository.Tile tile = tiles.tile(z, x, y, new FeatureFilter(layer, null).layer());
         return ResponseEntity.ok()
                 .contentType(MvtVectorTileController.MVT_MEDIA_TYPE)
                 .cacheControl(CacheControl.maxAge(Duration.ofSeconds(60)).cachePublic())

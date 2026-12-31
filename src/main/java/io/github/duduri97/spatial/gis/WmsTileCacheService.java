@@ -177,7 +177,8 @@ public class WmsTileCacheService {
             // Follower path: coalesce onto leader's in-flight render without hitting DB or allocating BufferedImage
             if (followers.incrementAndGet() > MAX_FOLLOWERS) {
                 followers.decrementAndGet();
-                throw new BusyException("MAP_BUSY", HttpStatus.TOO_MANY_REQUESTS, "Too many requests are waiting already. Try again shortly.");
+                return oldPictureOr(cacheKey, new BusyException("MAP_BUSY", HttpStatus.TOO_MANY_REQUESTS,
+                        "Too many requests are waiting already. Try again shortly."));
             }
             try {
                 TileResolution leaderRes = existing.get(followerWaitMillis, TimeUnit.MILLISECONDS);
@@ -191,7 +192,8 @@ public class WmsTileCacheService {
                 Thread.currentThread().interrupt();
                 throw new IOException("Interrupted awaiting singleflight tile render", ie);
             } catch (TimeoutException ex) {
-                throw new BusyException("MAP_BUSY", HttpStatus.SERVICE_UNAVAILABLE, "Drawing this map takes too long. Try again shortly.");
+                return oldPictureOr(cacheKey, new BusyException("MAP_BUSY", HttpStatus.SERVICE_UNAVAILABLE,
+                        "Drawing this map takes too long. Try again shortly."));
             } catch (ExecutionException ee) {
                 Throwable cause = ee.getCause();
                 if (cause instanceof RuntimeException re) {
@@ -234,6 +236,15 @@ public class WmsTileCacheService {
         } finally {
             inFlightRenders.remove(cacheKey, ownFuture);
         }
+    }
+
+    /** Who cannot wait for the new picture gets the one from before, like the caller whose drawing failed. */
+    private TileResolution oldPictureOr(String cacheKey, BusyException busy) {
+        CachedTile stale = getStaleIfError(cacheKey);
+        if (stale == null) {
+            throw busy;
+        }
+        return new TileResolution(stale, "STALE_IF_ERROR");
     }
 
     public void recordHit() {

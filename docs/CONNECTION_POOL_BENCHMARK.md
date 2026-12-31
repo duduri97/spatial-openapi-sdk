@@ -61,5 +61,7 @@
 
 Actions에서 **Connection pool benchmark**를 실행하거나, `bench-pool/`로 시작하는 브랜치를 푸시하면 됩니다.
 
+지금의 `/tiles/v1`은 점이 20,000개를 넘으면 칸별 개수만 담는다([이유와 측정](MAP_PICTURE_BENCHMARK.md)). 이 측정을 돌릴 때만 설정(`spatial.tiles.v1.max-features`, `spatial.tiles.v1.max-concurrent`)을 늘려 점을 모두 담던 때와 같게 한다.
+
 - 부하 도구: [`loadtest/pool/PoolBenchmark.java`](../loadtest/pool/PoolBenchmark.java)
 - 대기 시간을 재는 코드: [`TimedDataSource.java`](../src/main/java/io/github/duduri97/spatial/metrics/TimedDataSource.java)

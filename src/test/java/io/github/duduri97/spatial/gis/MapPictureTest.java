@@ -182,12 +182,30 @@ class MapPictureTest {
         String box = "125.9,33.0,126.7,33.8";
         BufferedImage first = picture("ALL", "EPSG:4326", box);
         assertThat(share(first, 0, 0, 512)).isGreaterThan(0.03);
-        for (String layers : new String[]{"", "all", " ", "spatial_features"}) {
+        for (String layers : new String[]{"", "all", " ", "spatial_features", "SPATIAL_FEATURES", "PICTEST_ONE,spatial:ALL"}) {
             assertThat(coloured(picture(layers, "EPSG:4326", box))).as("LAYERS=spatial:%s", layers).isEqualTo(coloured(first));
         }
+        mockMvc.perform(get(WMS).param("LAYERS", "PICTEST_ONE,PICTEST_NEXT")).andExpect(status().isBadRequest());
+        MockHttpServletResponse town = mockMvc.perform(get("/tiles/v1/14/13970/6344.mvt").param("layer", "all")).andReturn().getResponse();
+        assertThat(town.getContentAsString()).contains("spatial_features", "subsurface_corridors");
         String all = mockMvc.perform(get("/tiles/v1/7/108/51.mvt").param("layer", "all")).andReturn().getResponse().getHeader("X-Feature-Count");
         assertThat(Integer.parseInt(all)).isGreaterThan(5);
         assertThat(mockMvc.perform(get("/tiles/v1/7/108/51.mvt")).andReturn().getResponse().getHeader("X-Feature-Count")).isEqualTo(all);
+    }
+
+    @Test
+    void aFeatureOnTheBorderIsNotCountedForTheCellNextToIt() {
+        // 129.375 is where cell 112640 of zoom 12 begins.
+        PointDensity.Grid grid = new PointDensity.Grid(12);
+        PointDensity countingNow = new PointDensity(jdbc, -1);
+        int y = grid.y(34.2);
+        insert("PICTEST_BORDER", List.<double[]>of(new double[]{129.375, 34.2}));
+        try {
+            assertThat(countingNow.cells(grid, 112_639, y, 112_639, y, "PICTEST_BORDER", 0)).isEmpty();
+            assertThat(countingNow.cells(grid, 112_640, y, 112_640, y, "PICTEST_BORDER", 0)).hasSize(1);
+        } finally {
+            jdbc.update("DELETE FROM spatial_features WHERE layer_code = 'PICTEST_BORDER'");
+        }
     }
 
     @Test

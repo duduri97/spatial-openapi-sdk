@@ -7,7 +7,10 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Supplier;
 
-/** Lets a few jobs run at a time and some more wait, so heavy ones cannot take all CPU, memory or DB connections. */
+/**
+ * Lets a few jobs run at a time and some more wait, so heavy ones cannot take all CPU and memory.
+ * Pictures (4), old tiles (4) and shape analysis (2) together are as many as the DB connections of the default pool (10).
+ */
 public class WorkGate {
 
     private final String busyCode;

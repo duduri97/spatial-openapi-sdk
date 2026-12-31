@@ -10,6 +10,7 @@ All notable changes to `spatial-openapi-sdk` will be documented in this file.
 
 - **Shape analysis** on GeoJSON: `POST /openapi/v1/analysis/measure`, `/buffer`, `/overlay` and `/features-within`, also in the JS SDK (`measure`, `buffer`, `overlay`, `findWithin`). Calculated with JTS on a plane around the shape itself, compared with PostGIS in the tests.
 - Draw an area on the demo map to see its size and the number of points inside. The demo page fits narrow screens.
+- Benchmark of map pictures, clicks and old tiles on 1,000,000 points ([results](docs/MAP_PICTURE_BENCHMARK.md)).
 - Benchmark of three ways to count the points in a polygon ([results](docs/ANALYSIS_BENCHMARK.md)).
 - Feature query benchmark on 1,000,000 points, before and after ([results](docs/FEATURE_QUERY_BENCHMARK.md)).
 
@@ -21,9 +22,20 @@ All notable changes to `spatial-openapi-sdk` will be documented in this file.
 - Exports are read in chunks of 2,000 rows without holding a connection, at most 2,000,000 rows and 8 at a time (`503` with `Retry-After` beyond that).
 - Longitude and latitude from coordinate transforms have 8 decimals instead of 6.
 - `POST /api/v1/analysis/execute` answers `400` where it used to make something up or calculate nonsense: a missing second position, coordinates outside the world, a `geometry` (it was ignored), `AREA_LENGTH` and `BBOX_CLIP` over 100 km. `BUFFER` reports the area of the polygon it returns, 2.8% less than before.
+- WMS pictures with more than 2,000 features show one dot for each small cell, larger the more features it holds, instead of drawing every feature. Names appear up to 300 features, and only where they cover nothing.
+- WMS draws at most 4 pictures at a time. Who waits over 10 seconds gets `503` with `MAP_BUSY` and `Retry-After`. The picture cache is limited to 64 MB as well as 128 pictures.
+- `GetFeatureInfo` returns the feature whose symbol is under the pixel (12 pixels around it). It used to return anything within 2.5 km.
+- `/tiles/v1` holds counts per cell (`spatial_features_overview`, like the wide tiles of `/tiles/v2`) when a tile has more than 20,000 features. `spatial.tiles.v1.max-features` changes the number. At most 4 tiles are built at a time (`spatial.tiles.v1.max-concurrent`), then `503` with `MAP_BUSY`.
 - Analysis history keeps the last 20 per caller and 1,000 in total. A busy server answers `429` or `503` with `ANALYSIS_BUSY` and `Retry-After`.
 
 ### Fixed
+- WMS drew features away from where they are, because it spread longitude and latitude evenly over the picture: up to 427 m on a picture 100 km wide in EPSG:5179, and 1 to 3 km at 300 km.
+- `GetFeatureInfo` ignored `LAYERS` and `QUERY_LAYERS`.
+- `LAYERS` with several layers answers `400` instead of an empty picture.
+- `LAYERS=ALL` gave an empty picture, which was then kept and given to everyone who asked for the same view.
+- Answers such as `400`, `429` and `503` became `500` for a client that accepts only pictures.
+- `Server-Timing` counted the time to wrap a connection both as waiting and as holding.
+- When several people asked for the same slow picture, all but the first got `500` after 5 seconds. Up to 50 now wait 15 seconds, then get the picture from before if there is one, or `429` or `503`.
 - OGC `next` links lost `bbox` and `layer`, so later pages answered a different question.
 - Downloads longer than 30 seconds were cut off after a `200`.
 - Coordinate tests expected values up to 36 m off and tolerated 50-60 m. Now 1 mm (1 cm for Ulleung and Dokdo), also checked against PostGIS.

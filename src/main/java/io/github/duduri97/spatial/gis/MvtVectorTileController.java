@@ -54,7 +54,7 @@ public class MvtVectorTileController {
             SubsurfaceCorridorService subsurfaceCorridorService,
             WmsImageController wmsImageController,
             @Value("${spatial.tiles.v1.max-features:20000}") int maxFeatures,
-            @Value("${spatial.tiles.v1.max-concurrent:8}") int maxConcurrent) {
+            @Value("${spatial.tiles.v1.max-concurrent:4}") int maxConcurrent) {
         this.building = new WorkGate("MAP_BUSY", maxConcurrent, MAX_WAITING, MAX_WAIT_MILLIS);
         this.featureReader = featureReader;
         this.density = density;
@@ -96,9 +96,14 @@ public class MvtVectorTileController {
         validateTileCoords(z, x, y);
         MvtVectorTileEncoder.TileBounds bounds = MvtVectorTileEncoder.tileBoundsWgs84(z, x, y);
 
-        long mvtStart = System.nanoTime();
-        TileBuildResult mvt = building.run(() -> buildTile(z, x, y, null));
-        double mvtMs = Math.round(((System.nanoTime() - mvtStart) / 1_000_000.0) * 100.0) / 100.0;
+        AtomicLong mvtNanos = new AtomicLong();
+        TileBuildResult mvt = building.run(() -> {
+            long startedAt = System.nanoTime();
+            TileBuildResult built = buildTile(z, x, y, null);
+            mvtNanos.set(System.nanoTime() - startedAt);
+            return built;
+        });
+        double mvtMs = Math.round((mvtNanos.get() / 1_000_000.0) * 100.0) / 100.0;
 
         String wgs84Bbox = String.format(java.util.Locale.ROOT, "%.6f,%.6f,%.6f,%.6f",
                 bounds.minLon(), bounds.minLat(), bounds.maxLon(), bounds.maxLat());

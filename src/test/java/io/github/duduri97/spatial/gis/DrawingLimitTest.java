@@ -1,6 +1,7 @@
 package io.github.duduri97.spatial.gis;
 
 import org.junit.jupiter.api.Test;
+import org.springframework.http.ResponseEntity;
 
 import java.util.List;
 import java.util.Map;
@@ -38,9 +39,15 @@ class DrawingLimitTest {
         FeatureReader features = mock(FeatureReader.class);
         when(features.upTo(any(), anyInt())).thenAnswer(call -> slowly(new FeatureReader.Slice(List.of(), false)));
         SubsurfaceCorridorService corridors = mock(SubsurfaceCorridorService.class);
+        WmsImageController wms = mock(WmsImageController.class);
         MvtVectorTileController controller = new MvtVectorTileController(features, mock(PointDensity.class), corridors,
-                mock(WmsImageController.class), 20_000, 3);
+                wms, 20_000, 3);
         together(i -> controller.getVectorTile(10, i, 1, null).getStatusCode().value());
+        assertThat(most.get()).isEqualTo(3);
+
+        most.set(0);
+        when(wms.handleWms(any(), any())).thenAnswer(call -> ResponseEntity.ok(new byte[1]));
+        together(i -> controller.compareWmsVsMvtBandwidth(10, i, 1).isEmpty() ? 500 : 200);
         assertThat(most.get()).isEqualTo(3);
     }
 

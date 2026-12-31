@@ -13,6 +13,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 import java.io.IOException;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 
 /**
@@ -165,8 +166,19 @@ public class WmsImageController {
 
     /** Null for every layer, however that was written: the cache keeps one picture for all of them. */
     private static String layerOf(String layers) {
-        return layers.contains("spatial_features") ? null
-                : new FeatureFilter(layers.substring(layers.indexOf(':') + 1), null).layer();
+        String only = null;
+        for (String name : layers.split(",")) {
+            String layer = name.toLowerCase(Locale.ROOT).contains("spatial_features") ? null
+                    : new FeatureFilter(name.substring(name.indexOf(':') + 1), null).layer();
+            if (layer == null) {
+                return null;
+            }
+            if (only != null && !only.equals(layer)) {
+                throw new IllegalArgumentException("Ask for one layer, or for all of them with spatial:spatial_features");
+            }
+            only = layer;
+        }
+        return only;
     }
 
     private String getParam(Map<String, String> params, String key, String defaultValue) {

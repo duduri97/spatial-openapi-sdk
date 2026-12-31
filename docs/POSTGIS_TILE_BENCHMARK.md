@@ -69,6 +69,8 @@
 
 `bench/`로 시작하는 브랜치를 푸시하거나 Actions에서 **PostGIS tile benchmark**를 실행하면 됩니다. 데이터는 고정된 난수로 만들어 매번 같습니다.
 
+지금의 `/tiles/v1`은 점이 20,000개를 넘으면 칸별 개수만 담는다([이유와 측정](MAP_PICTURE_BENCHMARK.md)). 이 측정을 돌릴 때만 설정(`spatial.tiles.v1.max-features`, `spatial.tiles.v1.max-concurrent`)을 늘려 점을 모두 담던 때와 같게 한다.
+
 - 데이터: [`loadtest/postgis/seed.sql`](../loadtest/postgis/seed.sql)
 - DB만 재기: [`loadtest/postgis/plans.sql`](../loadtest/postgis/plans.sql)
 - API까지 재기: [`loadtest/postgis/TileBenchmark.java`](../loadtest/postgis/TileBenchmark.java)

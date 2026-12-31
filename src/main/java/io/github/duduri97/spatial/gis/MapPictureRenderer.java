@@ -79,7 +79,8 @@ public class MapPictureRenderer {
                 FeatureReader.Slice few = features.upTo(new FeatureFilter(layer, visible.box()), MAX_SINGLE_FEATURES);
                 if (few.more()) {
                     PointDensity.Grid grid = visible.densityGrid();
-                    drawDensity(g, view, grid, visible.densityCellPixels(), density.cells(grid, visible.box(), layer));
+                    drawDensity(g, view, grid, visible.densityCellPixels(),
+                            density.cells(grid, visible.box(), layer, MAX_SINGLE_FEATURES + 1L));
                 } else {
                     drawFeatures(g, view, few.rows());
                 }

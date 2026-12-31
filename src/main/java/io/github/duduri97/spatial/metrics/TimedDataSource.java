@@ -22,11 +22,13 @@ class TimedDataSource extends DelegatingDataSource {
             return super.getConnection();
         }
         long askedAt = System.nanoTime();
+        Connection connection;
         try {
-            return timed(super.getConnection(), timing);
+            connection = super.getConnection();
         } finally {
             timing.waited(System.nanoTime() - askedAt);
         }
+        return timed(connection, timing);
     }
 
     private static Connection timed(Connection connection, RequestTiming timing) {

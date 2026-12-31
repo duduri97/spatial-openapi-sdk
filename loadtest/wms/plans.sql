@@ -1,8 +1,8 @@
 -- What the database does for one wide picture. The queries are those of PointDensity.java and FeatureReader.upTo.
 \pset pager off
 \set country 'f.longitude BETWEEN 124.9 AND 130.6 AND f.latitude BETWEEN 33.9 AND 38.5'
-\set cells 'SELECT gx, gy, layer_code, count(*) AS n FROM (SELECT f.layer_code, CAST(FLOOR((f.longitude + 180) / 360 * 4096) AS integer) AS gx, CAST(FLOOR((1 - LN(TAN(PI() / 4 + RADIANS(f.latitude) / 2)) / PI()) / 2 * 4096) AS integer) AS gy FROM spatial_features f WHERE'
-\set grouped ') c WHERE gx BETWEEN 0 AND 4095 AND gy BETWEEN 0 AND 4095 GROUP BY gx, gy, layer_code ORDER BY gx, gy, layer_code'
+\set cells 'SELECT CAST(FLOOR((f.longitude + 180) / 360 * 4096) AS integer) AS gx, CAST(FLOOR((1 - LN(TAN(PI() / 4 + RADIANS(f.latitude) / 2)) / PI()) / 2 * 4096) AS integer) AS gy, f.layer_code, count(*) AS n FROM spatial_features f WHERE'
+\set grouped 'GROUP BY CAST(FLOOR((f.longitude + 180) / 360 * 4096) AS integer), CAST(FLOOR((1 - LN(TAN(PI() / 4 + RADIANS(f.latitude) / 2)) / PI()) / 2 * 4096) AS integer), f.layer_code ORDER BY gx, gy, layer_code'
 \echo ### country, counted now, as it comes
 EXPLAIN (ANALYZE, BUFFERS, COSTS OFF) :cells :country :grouped;
 \echo ### country, counted now, JIT off

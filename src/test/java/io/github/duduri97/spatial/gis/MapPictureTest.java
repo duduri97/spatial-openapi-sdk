@@ -21,6 +21,7 @@ import java.awt.image.BufferedImage;
 import java.io.ByteArrayInputStream;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Collections;
 import java.util.List;
 import java.util.Random;
 
@@ -40,6 +41,8 @@ class MapPictureTest {
     private static final String WMS = "/geoserver/spatial/wms";
     /** One feature far from the middle of the Korean grids, one of another layer next to it, and a crowd in the south. */
     private static final double LON = 129.3435, LAT = 36.0190;
+    /** Too many in one place to be drawn one by one. */
+    private static final double[] SPOT = {131.1234, 34.5678};
     /** More than /tiles/v1 shows one by one. */
     static final int CROWD = 20_500;
 
@@ -64,6 +67,7 @@ class MapPictureTest {
             crowd.add(new double[]{126.3 + random.nextGaussian() * 0.05, 33.4 + random.nextGaussian() * 0.05});
         }
         insert("PICTEST_CROWD", crowd);
+        insert("PICTEST_SPOT", Collections.nCopies(2_100, SPOT));
         afterSeed();
     }
 
@@ -145,12 +149,45 @@ class MapPictureTest {
     void theCellsContainEveryFeatureOnce(int zoom) {
         PointDensity.Grid grid = new PointDensity.Grid(zoom);
         FeatureFilter.Box all = new FeatureFilter.Box(125.5, 32.8, 127.2, 34.2);
-        Collection<PointDensity.Cell> cells = density.cells(grid, all, "PICTEST_CROWD");
+        Collection<PointDensity.Cell> cells = density.cells(grid, all, "PICTEST_CROWD", 0);
         assertThat(cells.stream().mapToLong(PointDensity.Cell::count).sum()).isEqualTo(CROWD);
         for (PointDensity.Cell cell : cells.stream().limit(50).toList()) {
             long here = crowd.stream().filter(p -> grid.x(p[0]) == cell.x() && grid.y(p[1]) == cell.y()).count();
             assertThat(cell.count()).isEqualTo(here);
         }
+    }
+
+    @Test
+    void theDotStandsInTheMiddleOfItsCell() throws Exception {
+        // A tile of zoom 9 on 512 pixels: its cells are 8 pixels.
+        double tile = 2 * 20037508.342789244 / 512;
+        var spot = transform.transform(SPOT[0], SPOT[1], "EPSG:4326", "EPSG:3857");
+        double minX = Math.floor(spot.x() / tile) * tile, minY = Math.floor(spot.y() / tile) * tile;
+        BufferedImage picture = picture("PICTEST_SPOT", "EPSG:3857", minX + "," + minY + "," + (minX + tile) + "," + (minY + tile));
+        double sumX = 0, sumY = 0, n = 0;
+        for (int x = 0; x < 512; x++) {
+            for (int y = 0; y < 512; y++) {
+                int alpha = picture.getRGB(x, y) >>> 24;
+                sumX += alpha * (x + 0.5);
+                sumY += alpha * (y + 0.5);
+                n += alpha;
+            }
+        }
+        assertThat(sumX / n).isCloseTo(Math.floor((spot.x() - minX) / tile * 64) * 8 + 4, within(0.1));
+        assertThat(sumY / n).isCloseTo(Math.floor((minY + tile - spot.y()) / tile * 64) * 8 + 4, within(0.1));
+    }
+
+    @Test
+    void everyWayToAskForAllLayersGivesTheSameFullPicture() throws Exception {
+        String box = "125.9,33.0,126.7,33.8";
+        BufferedImage first = picture("ALL", "EPSG:4326", box);
+        assertThat(share(first, 0, 0, 512)).isGreaterThan(0.03);
+        for (String layers : new String[]{"", "all", " ", "spatial_features"}) {
+            assertThat(coloured(picture(layers, "EPSG:4326", box))).as("LAYERS=spatial:%s", layers).isEqualTo(coloured(first));
+        }
+        String all = mockMvc.perform(get("/tiles/v1/7/108/51.mvt").param("layer", "all")).andReturn().getResponse().getHeader("X-Feature-Count");
+        assertThat(Integer.parseInt(all)).isGreaterThan(5);
+        assertThat(mockMvc.perform(get("/tiles/v1/7/108/51.mvt")).andReturn().getResponse().getHeader("X-Feature-Count")).isEqualTo(all);
     }
 
     @Test
@@ -178,6 +215,8 @@ class MapPictureTest {
     void wrongBoxesAndLayersAreRefused() throws Exception {
         mockMvc.perform(get(WMS).param("BBOX", "1,1,1,2")).andExpect(status().isBadRequest());
         mockMvc.perform(get(WMS).param("LAYERS", "spatial:A\0B")).andExpect(status().isBadRequest());
+        mockMvc.perform(get(WMS).param("BBOX", "1,2,3").accept(MediaType.IMAGE_PNG)).andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("INVALID_ARGUMENT"));
     }
 
     /** A square of `size` units in which the feature stands at the given pixel of 512. */
@@ -216,7 +255,7 @@ class MapPictureTest {
         return (double) n / size / size;
     }
 
-    private void insert(String layer, List<double[]> places) {
+    void insert(String layer, List<double[]> places) {
         jdbc.batchUpdate("INSERT INTO spatial_features (layer_code, name, category, longitude, latitude, elevation) VALUES ('"
                 + layer + "', 'P', 'TEST', ?, ?, 0)", places, 1_000, (statement, p) -> {
             statement.setDouble(1, p[0]);

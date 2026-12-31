@@ -1,5 +1,6 @@
 package io.github.duduri97.spatial.gis;
 
+import io.github.duduri97.spatial.common.WorkGate;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.CacheControl;
 import org.springframework.http.HttpHeaders;
@@ -35,12 +36,16 @@ public class MvtVectorTileController {
     public static final MediaType MVT_MEDIA_TYPE = MediaType.parseMediaType("application/vnd.mapbox-vector-tile");
 
     private static final int MARGIN_CELLS = 3;
+    /** Nobody needs an API key here, and a tile holds up to 20,000 features in memory while it is built. */
+    private static final int MAX_WAITING = 50;
+    private static final long MAX_WAIT_MILLIS = 10_000;
 
     private final FeatureReader featureReader;
     private final PointDensity density;
     private final SubsurfaceCorridorService subsurfaceCorridorService;
     private final WmsImageController wmsImageController;
     private final int maxFeatures;
+    private final WorkGate building;
     private final AtomicLong mvtTilesServed = new AtomicLong();
 
     public MvtVectorTileController(
@@ -48,7 +53,9 @@ public class MvtVectorTileController {
             PointDensity density,
             SubsurfaceCorridorService subsurfaceCorridorService,
             WmsImageController wmsImageController,
-            @Value("${spatial.tiles.v1.max-features:20000}") int maxFeatures) {
+            @Value("${spatial.tiles.v1.max-features:20000}") int maxFeatures,
+            @Value("${spatial.tiles.v1.max-concurrent:8}") int maxConcurrent) {
+        this.building = new WorkGate("MAP_BUSY", maxConcurrent, MAX_WAITING, MAX_WAIT_MILLIS);
         this.featureReader = featureReader;
         this.density = density;
         this.maxFeatures = maxFeatures;
@@ -67,7 +74,7 @@ public class MvtVectorTileController {
             @PathVariable int y,
             @RequestParam(required = false) String layer) {
         validateTileCoords(z, x, y);
-        TileBuildResult built = buildTile(z, x, y, layer);
+        TileBuildResult built = building.run(() -> buildTile(z, x, y, layer));
         mvtTilesServed.incrementAndGet();
 
         String etag = "\"mvt-" + shortHash(built.bytes()) + "\"";
@@ -90,7 +97,7 @@ public class MvtVectorTileController {
         MvtVectorTileEncoder.TileBounds bounds = MvtVectorTileEncoder.tileBoundsWgs84(z, x, y);
 
         long mvtStart = System.nanoTime();
-        TileBuildResult mvt = buildTile(z, x, y, null);
+        TileBuildResult mvt = building.run(() -> buildTile(z, x, y, null));
         double mvtMs = Math.round(((System.nanoTime() - mvtStart) / 1_000_000.0) * 100.0) / 100.0;
 
         String wgs84Bbox = String.format(java.util.Locale.ROOT, "%.6f,%.6f,%.6f,%.6f",
@@ -137,7 +144,7 @@ public class MvtVectorTileController {
         double padLon = (bounds.maxLon() - bounds.minLon()) * 0.08;
         double padLat = (bounds.maxLat() - bounds.minLat()) * 0.08;
 
-        String normalizedLayer = (layerFilter == null || layerFilter.isBlank()) ? null : layerFilter.trim().toUpperCase();
+        String normalizedLayer = new FeatureFilter(layerFilter, null).layer();
         FeatureReader.Slice found = featureReader.upTo(new FeatureFilter(normalizedLayer, new FeatureFilter.Box(
                 bounds.minLon() - padLon,
                 bounds.minLat() - padLat,
@@ -202,7 +209,7 @@ public class MvtVectorTileController {
         return density.cells(grid,
                         Math.max(0, x * cells - MARGIN_CELLS), Math.max(0, y * cells - MARGIN_CELLS),
                         Math.min(last, (x + 1) * cells - 1 + MARGIN_CELLS), Math.min(last, (y + 1) * cells - 1 + MARGIN_CELLS),
-                        layer).stream()
+                        layer, maxFeatures + 1L).stream()
                 .map(c -> new MvtVectorTileEncoder.MvtPointFeature(
                         0L, grid.lon(c.x() + 0.5), grid.lat(c.y() + 0.5), Map.of("count", c.count())))
                 .toList();

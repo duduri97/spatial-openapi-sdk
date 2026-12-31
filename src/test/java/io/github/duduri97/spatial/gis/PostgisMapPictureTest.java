@@ -6,6 +6,8 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
 
+import java.util.Collections;
+
 import static org.assertj.core.api.Assertions.assertThat;
 
 /** The same tests against PostGIS, where wide pictures read kept counts. Runs only where POSTGIS_TEST=true (CI). */
@@ -17,10 +19,26 @@ class PostgisMapPictureTest extends MapPictureTest {
     private PostgisTileRepository tiles;
     @Autowired
     private JdbcTemplate database;
+    @Autowired
+    private PointDensity density;
 
     @Override
     void afterSeed() {
         tiles.refreshOverview();
+    }
+
+    @Test
+    void featuresAddedAfterTheLastRefreshAreNotABlankPicture() {
+        PointDensity.Grid grid = new PointDensity.Grid(8);
+        FeatureFilter.Box sea = new FeatureFilter.Box(124.0, 35.0, 124.2, 35.2);
+        insert("PICTEST_LATE", Collections.nCopies(2_100, new double[]{124.1, 35.1}));
+        try {
+            assertThat(density.cells(grid, sea, "PICTEST_LATE", 2_001)).hasSize(1).first()
+                    .extracting(PointDensity.Cell::count).isEqualTo(2_100L);
+            assertThat(density.cells(grid, sea, "PICTEST_LATE", 0)).isEmpty();
+        } finally {
+            database.update("DELETE FROM spatial_features WHERE layer_code = 'PICTEST_LATE'");
+        }
     }
 
     @Test
@@ -31,8 +49,8 @@ class PostgisMapPictureTest extends MapPictureTest {
         for (int zoom = 0; zoom <= PostgisTileRepository.OVERVIEW_MAX_ZOOM; zoom++) {
             PointDensity.Grid grid = new PointDensity.Grid(zoom);
             for (String layer : new String[]{null, "PICTEST_CROWD", "PARK"}) {
-                assertThat(kept.cells(grid, korea, layer)).as("zoom %s, layer %s", zoom, layer)
-                        .isNotEmpty().containsExactlyElementsOf(now.cells(grid, korea, layer));
+                assertThat(kept.cells(grid, korea, layer, 0)).as("zoom %s, layer %s", zoom, layer)
+                        .isNotEmpty().containsExactlyElementsOf(now.cells(grid, korea, layer, 0));
             }
         }
     }

@@ -28,7 +28,7 @@ public class WmsImageController {
 
     /** Nobody needs an API key here, and a picture takes up to 16 MB while it is drawn. */
     private static final int MAX_DRAWING = 4;
-    private static final int MAX_WAITING = 100;
+    private static final int MAX_WAITING = 50;
     private static final long MAX_WAIT_MILLIS = 10_000;
 
     /** On a map of the whole world, a symbol covers hundreds of kilometres. */
@@ -94,7 +94,7 @@ public class WmsImageController {
         MapView view = viewOf(params, width, height);
         boolean transparent = "true".equalsIgnoreCase(getParam(params, "TRANSPARENT", "true"));
 
-        String layerFilter = extractLayerFilter(getParam(params, "LAYERS", ALL_FEATURES));
+        String layerFilter = layerOf(getParam(params, "LAYERS", ALL_FEATURES));
         long epoch = tileCacheService.currentEpochForLayer(layerFilter);
         String cacheKey = tileCacheService.buildCacheKey(epoch, view.key(), layerFilter, transparent);
         String etag = tileCacheService.computeEtag(epoch, cacheKey);
@@ -133,8 +133,7 @@ public class WmsImageController {
         int x = parseInt(getParam(params, "I", getParam(params, "X", "256")), 256);
         int y = parseInt(getParam(params, "J", getParam(params, "Y", "256")), 256);
         MapView view = viewOf(params, width, height);
-        String layer = new FeatureFilter(extractLayerFilter(
-                getParam(params, "QUERY_LAYERS", getParam(params, "LAYERS", ALL_FEATURES))), null).layer();
+        String layer = layerOf(getParam(params, "QUERY_LAYERS", getParam(params, "LAYERS", ALL_FEATURES)));
 
         List<Map<String, Object>> found = view.toLonLat(x, y).stream()
                 .flatMap(at -> nearbySearch.nearest(at[0], at[1],
@@ -164,12 +163,10 @@ public class WmsImageController {
                 getParam(params, "BBOX", "14120000,4505000,14155000,4530000"));
     }
 
-    private String extractLayerFilter(String layers) {
-        if (layers == null || layers.isBlank() || layers.contains("spatial_features")) {
-            return null;
-        }
-        String clean = layers.contains(":") ? layers.substring(layers.indexOf(':') + 1) : layers;
-        return clean.trim().toUpperCase();
+    /** Null for every layer, however that was written: the cache keeps one picture for all of them. */
+    private static String layerOf(String layers) {
+        return layers.contains("spatial_features") ? null
+                : new FeatureFilter(layers.substring(layers.indexOf(':') + 1), null).layer();
     }
 
     private String getParam(Map<String, String> params, String key, String defaultValue) {

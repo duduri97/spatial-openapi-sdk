@@ -22,6 +22,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.LongSupplier;
 
@@ -35,6 +36,8 @@ import java.util.function.LongSupplier;
 public class WmsTileCacheService {
 
     private static final int MAX_CACHED_TILES = 128;
+    /** Of all pictures together. Everyone who waits holds a thread that others need. */
+    static final int MAX_FOLLOWERS = 50;
     static final long MAX_CACHED_BYTES = 64L * 1024 * 1024;
     /** Longer than a picture may wait for its turn to be drawn (WmsImageController). */
     private static final long MAX_FOLLOWER_WAIT_MILLIS = 15_000;
@@ -75,6 +78,7 @@ public class WmsTileCacheService {
     private final long followerWaitMillis;
     private final AtomicLong compositeRevisionEpoch = new AtomicLong(1L);
     private final AtomicLong globalResetEpoch = new AtomicLong(0L);
+    private final AtomicInteger followers = new AtomicInteger();
     private final AtomicLong hits = new AtomicLong();
     private final AtomicLong misses = new AtomicLong();
     private final AtomicLong coalescedHits = new AtomicLong();
@@ -171,6 +175,10 @@ public class WmsTileCacheService {
         CompletableFuture<TileResolution> existing = inFlightRenders.putIfAbsent(cacheKey, ownFuture);
         if (existing != null) {
             // Follower path: coalesce onto leader's in-flight render without hitting DB or allocating BufferedImage
+            if (followers.incrementAndGet() > MAX_FOLLOWERS) {
+                followers.decrementAndGet();
+                throw new BusyException("MAP_BUSY", HttpStatus.TOO_MANY_REQUESTS, "Too many requests are waiting already. Try again shortly.");
+            }
             try {
                 TileResolution leaderRes = existing.get(followerWaitMillis, TimeUnit.MILLISECONDS);
                 if ("STALE_IF_ERROR".equals(leaderRes.cacheHeader())) {
@@ -193,6 +201,8 @@ public class WmsTileCacheService {
                     throw ioe;
                 }
                 throw new IOException("Singleflight leader render failed", ee);
+            } finally {
+                followers.decrementAndGet();
             }
         }
 

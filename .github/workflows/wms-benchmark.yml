@@ -93,7 +93,9 @@ jobs:
           cat > start.sh <<'EOF'
           # start.sh <name> <port> <heap> <jar> [settings]: one after the other, because each creates tables
           java -Xmx$3 -jar $4 --server.port=$2 --spring.profiles.active=postgis --spatial.density.query-timeout-seconds=60 "${@:5}" > $1.log 2>&1 &
-          for i in $(seq 60); do curl -sf -o /dev/null http://localhost:$2/tiles/v2/14/13970/6344.mvt && break; sleep 1; done
+          for i in $(seq 60); do curl -sf -o /dev/null http://localhost:$2/tiles/v2/14/13970/6344.mvt && exit 0; sleep 1; done
+          printf '::error title=%s did not start::%s\n' "$1" "$(grep -vE '^\s+at ' $1.log | tail -25 | cut -c1-300 | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}')"
+          exit 1
           EOF
           bash start.sh before 8081 1500m before.jar
           bash start.sh live 8082 1500m after.jar --spatial.density.source=live
